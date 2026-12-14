@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html><head><title>SIMARI</title>
+<script src="https://www.google.com/recaptcha/api.js?render=SITEKEY"></script>
+</head><body>
+<form action="/login/module.php/core/loginuserpass.php" method="post" id="form-login">
+  <input type="hidden" id="inp-captcha" name="token_captcha" value="">
+  <fieldset><input type="text" id="name" name="username" placeholder="Username"></fieldset>
+  <fieldset><input type="password" id="email" name="password" placeholder="Password"></fieldset>
+  <fieldset><button type="submit" id="form-submit">Login</button>
+  <button type="button" id="laporSatgas">Lapor</button></fieldset>
+  <input type="hidden" name="AuthState" value="_abc">
+</form>
+<script>
+grecaptcha.ready(function(){ grecaptcha.execute('SITEKEY', {action: 'login'}).then(function(t){
+  document.getElementById('inp-captcha').value = t; }); });
+</script>
+</body></html>

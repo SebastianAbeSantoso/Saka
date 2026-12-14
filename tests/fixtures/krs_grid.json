@@ -1,0 +1,18 @@
+{
+ "code": 200,
+ "message": "OK",
+ "data": [
+  {
+   "id_kelas": "552010001403",
+   "mk": "MANAJEMEN PROYEK TI",
+   "kode_mk": "STI5136",
+   "jadwal": [
+    "Senin, 09:40-12:10 A.16"
+   ]
+  },
+  {
+   "id_kelas": "",
+   "mk": "BROKEN"
+  }
+ ]
+}

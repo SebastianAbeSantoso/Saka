@@ -1,0 +1,9 @@
+<!DOCTYPE html><html><head><title>SIMARI - Login</title></head><body>
+<form id="search" action="/site/search" method="get"><input type="text" name="q"></form>
+<form id="login-form" action="/site/login" method="post">
+<input type="hidden" name="_csrf" value="abc123csrf">
+<div class="form-group"><input type="text" id="loginform-username" name="LoginForm[username]" placeholder="NIM / NIP"></div>
+<div class="form-group"><input type="password" id="loginform-password" name="LoginForm[password]"></div>
+<input type="hidden" name="LoginForm[rememberMe]" value="0"><input type="checkbox" name="LoginForm[rememberMe]" value="1">
+<button type="submit" name="login-button">Login</button>
+</form></body></html>
