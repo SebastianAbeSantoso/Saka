@@ -1,4 +1,3 @@
-"""Dashboard and automation tests. All outbound actions are mocked."""
 import json
 import sys
 import tempfile
@@ -12,7 +11,7 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import dashboard as d
-from ulm_checker import automation as auto, cli
+from saka import automation as auto, cli
 
 
 class DashboardTest(unittest.TestCase):
@@ -77,8 +76,8 @@ class DashboardTest(unittest.TestCase):
             self.app.tick()
             start.assert_called_once_with("calendar")
 
-    @patch("ulm_checker.automation.requests.post")
-    @patch("ulm_checker.automation.webbrowser.open", return_value=True)
+    @patch("saka.automation.requests.post")
+    @patch("saka.automation.webbrowser.open", return_value=True)
     def test_queue_retry_and_dedup(self, browser, post):
         d.save_settings(dict(open_portal=True, discord=True, DISCORD_WEBHOOK_URL=self.hook), self.folder)
         sample = cli.demo_results(self.cfg, self.now, True)
@@ -87,7 +86,7 @@ class DashboardTest(unittest.TestCase):
         post.return_value.status_code = 429
         auto.dispatch(compared, self.cfg, self.now, self.folder, self.env, errors)
         self.assertTrue(errors)
-        self.assertIn("Presensi open", post.call_args.kwargs["json"]["content"])
+        self.assertIn("Presensi dibuka", post.call_args.kwargs["json"]["content"])
         self.assertEqual(post.call_args.kwargs["json"]["allowed_mentions"], {"parse": []})
         post.return_value.status_code = 200
         for _ in range(2):

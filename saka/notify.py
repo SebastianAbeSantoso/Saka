@@ -1,5 +1,3 @@
-"""Optional desktop notifications, and a small state file so a scheduled run
-doesn't repeat the same reminder every hour."""
 from __future__ import annotations
 
 import json
@@ -8,7 +6,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-STATE_FILE = Path.home() / ".ulm-checker-state.json"  # only a default; check.py uses state/notified.json
+STATE_FILE = Path.home() / ".saka-state.json"
 
 
 def load_state(path: Path = STATE_FILE) -> dict:
@@ -36,12 +34,10 @@ def mark_sent(state: dict, key: str, stage: str) -> None:
 
 
 def send(title: str, message: str) -> bool:
-    """Show a desktop notification. Returns False when no method worked;
-    the summary is still printed either way."""
     try:
-        from plyer import notification  # type: ignore
+        from plyer import notification
 
-        notification.notify(title=title, message=message[:250], app_name="ULM checker", timeout=10)
+        notification.notify(title=title, message=message[:250], app_name="Saka", timeout=10)
         return True
     except Exception:
         pass
@@ -52,14 +48,14 @@ def send(title: str, message: str) -> bool:
                 "Add-Type -AssemblyName System.Windows.Forms;"
                 "$n=New-Object System.Windows.Forms.NotifyIcon;"
                 "$n.Icon=[System.Drawing.SystemIcons]::Information;$n.Visible=$true;"
-                "$n.ShowBalloonTip(10000,$env:ULMT,$env:ULMM,'Info');Start-Sleep -s 11;$n.Dispose()"
+                "$n.ShowBalloonTip(10000,$env:SAKA_TITLE,$env:SAKA_MESSAGE,'Info');Start-Sleep -s 11;$n.Dispose()"
             )
-            env = {**__import__("os").environ, "ULMT": title, "ULMM": message[:250]}
+            env = {**__import__("os").environ, "SAKA_TITLE": title, "SAKA_MESSAGE": message[:250]}
             subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps], env=env)
             return True
         if system == "Darwin":
-            script = 'display notification (system attribute "ULMM") with title (system attribute "ULMT")'
-            env = {**__import__("os").environ, "ULMT": title, "ULMM": message[:250]}
+            script = 'display notification (system attribute "SAKA_MESSAGE") with title (system attribute "SAKA_TITLE")'
+            env = {**__import__("os").environ, "SAKA_TITLE": title, "SAKA_MESSAGE": message[:250]}
             subprocess.run(["osascript", "-e", script], env=env, check=False)
             return True
         if shutil.which("notify-send"):

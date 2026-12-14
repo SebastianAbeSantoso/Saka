@@ -1,4 +1,3 @@
-"""Local preferences and opt-in actions, shared by CLI and dashboard."""
 from __future__ import annotations
 
 import json
@@ -60,7 +59,6 @@ def send_discord(url, message):
 
 
 def dispatch(compared, cfg, now, folder, env, errors):
-    """Run once after comparison. Keep Discord's reminders separate from desktop."""
     from .cli import notifications, pr_label, change_line
     from . import notify
     prefs = preferences(folder)
@@ -81,7 +79,7 @@ def dispatch(compared, cfg, now, folder, env, errors):
                 portal_opened = True
                 opened.append(identity)
             else:
-                errors.append("Could not open Portal Akademik. Open it manually.")
+                errors.append("Gagal membuka Portal Akademik. Buka secara manual.")
     state["opened"] = opened[-500:]
     for channel in ("desktop", "discord"):
         if not (cfg.notify if channel == "desktop" else prefs["discord"]):
@@ -97,17 +95,17 @@ def dispatch(compared, cfg, now, folder, env, errors):
             for key, rec in active.items():
                 marker = key + ":" + rec["opens"]
                 if rec["window"] == "open" and marker not in sent:
-                    until = rec["closes"][11:16] or "see portal"
-                    messages.append(("Presensi open", pr_label(rec) + " · closes " + until))
+                    until = rec["closes"][11:16] or "lihat portal"
+                    messages.append(("Presensi dibuka", pr_label(rec) + " · ditutup " + until))
                     sent[marker] = ["open"]
         if prefs["updates"]:
             for change in compared.get("elearning-courses", ([],))[0] or []:
                 if change.field in ("grading", "submission", "completion", "name") or (
                         change.kind == "removed" or change.kind == "new" and
                         not (change.record.get("due") or change.record.get("closes"))):
-                    messages.append(("Course update", change_line(change, cfg.tz)))
+                    messages.append(("Perubahan mata kuliah", change_line(change, cfg.tz)))
         if prefs["failures"] and errors and not sent.get("failure"):
-            messages.append(("Check incomplete", "Review the local dashboard for details."))
+            messages.append(("Pemeriksaan belum lengkap", "Lihat rincian di dasbor Saka."))
             sent["failure"] = True
         if not errors:
             sent.pop("failure", None)
@@ -115,9 +113,9 @@ def dispatch(compared, cfg, now, folder, env, errors):
             if messages:
                 title, body = messages[0]
                 if len(messages) > 1:
-                    title += f" (+{len(messages)-1} more)"
+                    title += f" (+{len(messages)-1} lainnya)"
                 if not notify.send(title, body):
-                    errors.append("Desktop alerts unavailable.")
+                    errors.append("Notifikasi komputer tidak tersedia.")
             notify.save_state(sent, folder / "notified.json")
         else:
             queue = state.setdefault("pending", [])
@@ -128,7 +126,7 @@ def dispatch(compared, cfg, now, folder, env, errors):
                 while queue and len("\n".join(batch + [queue[0]])) < 1800:
                     batch.append(queue.pop(0))
                 if not send_discord(secrets(env)["DISCORD_WEBHOOK_URL"],
-                                    "**ULM checker** · " + now.strftime("%d %b %H:%M") + "\n" + "\n".join(batch)):
+                                    "**Saka** · " + now.strftime("%d/%m %H:%M") + "\n" + "\n".join(batch)):
                     queue[:0] = batch
-                    errors.append("Discord delivery failed. Check the webhook. Alerts queued for retry.")
+                    errors.append("Pengiriman ke Discord gagal. Periksa URL webhook. Saka akan mencoba lagi.")
     write(folder / "actions.json", state)

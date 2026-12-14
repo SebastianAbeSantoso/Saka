@@ -1,15 +1,3 @@
-"""Per-course scan of ULM e-learning (Moodle).
-
-For every course you're enrolled in, this:
-  1. opens the course page and reads all of it (every section; if the course
-     shows one section per page, it opens each section page too),
-  2. lists every activity it finds,
-  3. opens the page of each activity that can have dates (assignments, quizzes,
-     forums, ...) and reads its Opened / Due / Closes dates and, for
-     assignments, your submission status.
-
-Everything is a plain GET. Nothing is clicked, ticked or submitted.
-"""
 from __future__ import annotations
 
 import re
@@ -33,20 +21,16 @@ def _parse_html(html):
     return BeautifulSoup(html, "html.parser")
 
 
-# Activity types whose own page can show dates worth tracking.
 DATED_MODS = {"assign", "quiz", "forum", "lesson", "workshop", "choice", "feedback", "data",
               "scorm", "h5pactivity", "lti", "attendance"}
 
 MONTHS = {
-    # English
     "january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6, "july": 7,
     "august": 8, "september": 9, "october": 10, "november": 11, "december": 12,
-    # Bahasa Indonesia
     "januari": 1, "februari": 2, "maret": 3, "mei": 5, "juni": 6, "juli": 7, "agustus": 8,
     "oktober": 10, "desember": 12,
 }
 
-# Label on the page -> our field name
 DATE_LABELS = {
     "opened": "opens", "opens": "opens", "open": "opens", "dibuka": "opens", "buka": "opens",
     "due": "due", "tenggat": "due", "batas waktu": "due", "jatuh tempo": "due",
@@ -59,7 +43,6 @@ _DATE_RE = re.compile(
 
 
 def parse_moodle_date(text: str, tz: tzinfo) -> datetime | None:
-    """'Thursday, 27 August 2026, 12:00 PM' or 'Kamis, 27 Agustus 2026, 12:00'"""
     m = _DATE_RE.search(text or "")
     if not m:
         return None
@@ -89,12 +72,12 @@ class Activity:
     modtype: str
     name: str
     url: str
-    completion: str = ""          # done / not done / "" when the course doesn't track it
-    opens: str = ""               # ISO datetimes, "" when not shown
+    completion: str = ""
+    opens: str = ""
     due: str = ""
     closes: str = ""
     cutoff: str = ""
-    submission: str = ""          # assignments: "Submitted for grading", "No attempt", ...
+    submission: str = ""
     grading: str = ""
     time_remaining: str = ""
     page_read: bool = False
@@ -109,7 +92,7 @@ class Activity:
 
     def as_record(self) -> dict:
         d = asdict(self)
-        d.pop("time_remaining")  # changes every run, so it isn't compared
+        d.pop("time_remaining")
         return d
 
 
@@ -120,16 +103,14 @@ class Course:
     url: str
     sections_read: int = 0
     activities: list[Activity] = field(default_factory=list)
-    failed: str = ""   # why the course page couldn't be read, if it couldn't
+    failed: str = ""
 
-
-# ---------------------------------------------------------------- course list
 
 def parse_course_list_ajax(payload) -> list[Course]:
     if isinstance(payload, list):
         payload = payload[0]
     if payload.get("error"):
-        raise RuntimeError("e-learning refused the course list: " + str((payload.get("exception") or {}).get("message")))
+        raise RuntimeError("Moodle menolak permintaan daftar mata kuliah: " + str((payload.get("exception") or {}).get("message")))
     out = []
     for c in payload["data"].get("courses", []):
         out.append(Course(id=str(c["id"]), name=c.get("fullname") or c.get("shortname") or str(c["id"]),
@@ -138,13 +119,12 @@ def parse_course_list_ajax(payload) -> list[Course]:
 
 
 def parse_course_list_select(html: str) -> list[Course]:
-    """Fallback: the course picker on the calendar page."""
     soup = _parse_html(html)
     sel = soup.find("select", attrs={"name": "course"})
     out = []
     for opt in sel.find_all("option") if sel else []:
         val = (opt.get("value") or "").strip()
-        if val.isdigit() and val != "1":  # 1 is the site itself ("All courses")
+        if val.isdigit() and val != "1":
             out.append(Course(id=val, name=opt.get_text(" ", strip=True), url=""))
     return out
 
@@ -160,14 +140,12 @@ def list_courses(sess: SafeSession, base: str, sesskey: str | None, classificati
             if courses:
                 log(f"course list: {len(courses)} courses ({classification}) from the dashboard list")
                 return courses
-        except Exception as e:  # fall back below
+        except Exception as e:
             log(f"course list: dashboard list failed ({e}); trying the calendar page")
     courses = parse_course_list_select(sess.get(f"{base}/calendar/view.php?view=upcoming").text)
     log(f"course list: {len(courses)} courses from the calendar page")
     return courses
 
-
-# ---------------------------------------------------------------- course page
 
 def _clean_name(el) -> str:
     el = _parse_html(str(el))
@@ -192,7 +170,6 @@ def _completion(li) -> str:
 
 
 def parse_course_page(html: str, course: Course, base: str) -> tuple[list[Activity], list[str]]:
-    """Returns (activities on this page, links to other section pages)."""
     soup = _parse_html(html)
     acts = []
     for li in soup.select("li.activity"):
@@ -220,7 +197,6 @@ def parse_course_page(html: str, course: Course, base: str) -> tuple[list[Activi
             completion=_completion(li),
         ))
     sec_links: set[str] = set()
-    # Only courses that show one section per page need their section pages opened.
     if not soup.select(".section-summary, .single-section, .section_summary"):
         return acts, []
     for a in soup.select("a[href*='/course/view.php']"):
@@ -229,8 +205,6 @@ def parse_course_page(html: str, course: Course, base: str) -> tuple[list[Activi
             sec_links.add(f"{base}/course/view.php?id={course.id}&section={q['section'][0]}")
     return acts, sorted(sec_links)
 
-
-# ---------------------------------------------------------------- activity page
 
 def parse_activity_page(html: str, act: Activity, tz: tzinfo) -> Activity:
     soup = _parse_html(html)
@@ -241,7 +215,6 @@ def parse_activity_page(html: str, act: Activity, tz: tzinfo) -> Activity:
         if not lines:
             lines = [region.get_text(" ", strip=True)]
     else:
-        # Older themes: dates in the intro box or a plain table
         for el in soup.select(".box.quizinfo p, .generaltable tr, #intro p, .activity-header div"):
             lines.append(el.get_text(" ", strip=True))
     for line in lines:
@@ -274,21 +247,19 @@ def parse_activity_page(html: str, act: Activity, tz: tzinfo) -> Activity:
     return act
 
 
-# ---------------------------------------------------------------- whole scan
-
 def scan_all(sess: SafeSession, base: str, username: str, password: str, tz: tzinfo, log=print,
              save_login_page: str | None = None, classification: str = "inprogress",
              delay: float = 0.3) -> list[Course]:
     sso_login(sess, saml_start_url(sess, base), username, password, save_login_page)
     sesskey = extract_sesskey(sess.get(f"{base}/my/").text)
-    log("signed in to e-learning" + ("" if sesskey else " (no session key found on the dashboard)"))
+    log("Berhasil masuk ke Moodle" + ("" if sesskey else " (no session key found on the dashboard)"))
     courses = list_courses(sess, base, sesskey, classification, log)
     if not courses:
-        raise RuntimeError("found no courses, so the sign-in probably didn't carry over to e-learning")
+        raise RuntimeError("Mata kuliah tidak ditemukan. Sesi Moodle mungkin belum aktif.")
     for c in courses:
         try:
             _scan_course(sess, base, c, tz, log, delay)
-        except Exception as e:  # one broken course doesn't stop the others
+        except Exception as e:
             c.failed = f"{type(e).__name__}: {e}"
             log(f"[{c.name}] could not read the course: {c.failed}")
     return courses
@@ -303,7 +274,7 @@ def _scan_course(sess: SafeSession, base: str, c: Course, tz: tzinfo, log, delay
     acts, sec_links = parse_course_page(resp.text, c, base)
     c.sections_read = 1
     seen = {a.cmid for a in acts}
-    for sl in sec_links:  # courses that show one section per page
+    for sl in sec_links:
         _time.sleep(delay)
         log(f"[{c.name}] reading {sl}")
         more, _ = parse_course_page(sess.get(sl).text, c, base)

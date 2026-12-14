@@ -1,4 +1,3 @@
-"""Reads settings from a .env file (and the environment). No extra packages needed."""
 from __future__ import annotations
 
 import os
@@ -8,8 +7,6 @@ from pathlib import Path
 
 
 def load_dotenv(path: str | os.PathLike) -> dict[str, str]:
-    """Parse a simple KEY=VALUE .env file. Lines starting with # are ignored.
-    Values may be wrapped in single or double quotes."""
     values: dict[str, str] = {}
     p = Path(path)
     if not p.exists():
@@ -27,7 +24,7 @@ def load_dotenv(path: str | os.PathLike) -> dict[str, str]:
         value = value.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
             value = value[1:-1]
-        elif " #" in value:  # inline comment after an unquoted value
+        elif " #" in value:
             value = value.split(" #", 1)[0].rstrip()
         values[key] = value
     return values
@@ -38,7 +35,7 @@ def get_tz(name: str) -> tzinfo:
         from zoneinfo import ZoneInfo
 
         return ZoneInfo(name)
-    except Exception:  # tzdata missing (common on Windows without `pip install tzdata`)
+    except Exception:
         if name in ("Asia/Makassar", "WITA"):
             return timezone(timedelta(hours=8), "WITA")
         return timezone.utc
@@ -57,8 +54,8 @@ class Config:
     check_presensi: bool = True
     state_dir: str = ""
     log_dir: str = ""
-    elearning_source: str = "auto"   # auto / courses / calendar
-    courses_scope: str = "inprogress"  # inprogress / all
+    elearning_source: str = "auto"
+    courses_scope: str = "inprogress"
     delay: float = 0.3
     keep_logs: int = 200
     simari_base: str = "https://simari.ulm.ac.id"
@@ -84,7 +81,6 @@ def load_config(env_path: str | os.PathLike = ".env") -> Config:
     file_vals = load_dotenv(env_path)
 
     def get(key: str, default: str = "") -> str:
-        # Real environment variables win over the file, so you can override one-off.
         return os.environ.get(key, file_vals.get(key, default))
 
     return Config(

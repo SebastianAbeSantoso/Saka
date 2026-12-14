@@ -1,14 +1,3 @@
-"""Signing in through SIMARI (the SAML identity provider behind e-learning and
-Portal Akademik), using a plain requests session.
-
-What this module will do:
-  * fill in SIMARI's own login form with SIMARI_USERNAME / SIMARI_PASSWORD
-  * pass the standard SAML auto-submit forms (SAMLResponse / SAMLRequest) along
-
-What it will refuse to do:
-  * get past a captcha (it stops and tells you instead)
-  * send any other POST, so it can never mark attendance or submit anything
-"""
 from __future__ import annotations
 
 import re
@@ -18,22 +7,20 @@ from urllib.parse import urljoin, urlparse
 
 try:
     import requests
-except ImportError:  # pragma: no cover - only hit when the package isn't installed
-    requests = None  # type: ignore
+except ImportError:
+    requests = None
 
-USER_AGENT = "ulm-checker/1.0 (personal deadline and presensi reader)"
+USER_AGENT = "saka/1.0 (pemantau tenggat dan presensi)"
 
-# Endpoints that change things. Never called, whatever a page says.
 BLOCKED_PATH_PARTS = (
-    "buat_presensi",            # Portal Akademik: marks attendance
-    "absen",                    # any other attendance-marking route
-    "/mod/quiz/startattempt",   # starting a quiz attempt
+    "buat_presensi",
+    "absen",
+    "/mod/quiz/startattempt",
     "/mod/quiz/attempt",
     "/mod/quiz/processattempt",
     "togglecompletion",
     "logout",
 )
-# Assignment pages are read, but never with an action (edit, remove, submit...).
 BLOCKED_QUERY_PARTS = ("action=", "sesskey=")
 
 
@@ -49,13 +36,11 @@ class UnsafeRequest(RuntimeError):
     pass
 
 
-# --------------------------------------------------------------------------- HTML forms
-
 @dataclass
 class Form:
     action: str = ""
     method: str = "get"
-    fields: list[tuple[str, str, str]] = field(default_factory=list)  # (name, type, value)
+    fields: list[tuple[str, str, str]] = field(default_factory=list)
     raw_attrs: dict[str, str] = field(default_factory=dict)
 
     def has_password(self) -> bool:
@@ -76,7 +61,6 @@ class _FormParser(HTMLParser):
     def handle_starttag(self, tag, attrs):
         a = {k.lower(): (v or "") for k, v in attrs}
         cls = a.get("class", "").lower()
-        # Captcha widgets, wherever they are on the page.
         for marker in ("g-recaptcha", "h-captcha", "cf-turnstile", "frc-captcha"):
             if marker in cls:
                 self.captcha_markers.append(marker)
@@ -141,8 +125,6 @@ def find_saml_form(html: str) -> Form | None:
 
 
 def fill_login_form(form: Form, username: str, password: str) -> dict[str, str]:
-    """Keep every hidden field (CSRF and so on), put the username in the first
-    text-like field and the password in the password field."""
     data: dict[str, str] = {}
     user_done = False
     for name, itype, value in form.fields:
@@ -156,20 +138,16 @@ def fill_login_form(form: Form, username: str, password: str) -> dict[str, str]:
         else:
             data[name] = value
     if not user_done:
-        raise LoginFailed("Found SIMARI's password box but no username box on the login page.")
+        raise LoginFailed("Kolom nama pengguna tidak ditemukan di halaman masuk SIMARI.")
     return data
 
 
-# --------------------------------------------------------------------------- session
-
 class SafeSession:
-    """A requests.Session that only allows GET, plus POST for the login form and
-    SAML hand-offs. Anything else raises UnsafeRequest."""
 
     def __init__(self, timeout: float = 30.0, session=None):
         if session is None:
             if requests is None:
-                raise RuntimeError("The 'requests' package is missing. Run: pip install -r requirements.txt")
+                raise RuntimeError("Paket 'requests' belum terpasang. Jalankan: pip install -r requirements.txt")
             session = requests.Session()
         self.s = session
         self.s.headers.update({"User-Agent": USER_AGENT})
@@ -206,8 +184,6 @@ class SafeSession:
         return self.s.post(url, data=data, **kw)
 
     def post_ajax_readonly(self, url: str, json_body, **kw):
-        """Moodle's AJAX endpoint is POST-only even for reads. Only the read-only
-        functions listed here are allowed through."""
         allowed = {"core_calendar_get_action_events_by_timesort", "core_webservice_get_site_info",
                    "core_course_get_enrolled_courses_by_timeline_classification"}
         methods = {c.get("methodname") for c in json_body}
@@ -218,7 +194,6 @@ class SafeSession:
 
 
 def follow_saml(sess: SafeSession, resp, max_hops: int = 6):
-    """Keep submitting SAML auto-POST forms until we land on a normal page."""
     for _ in range(max_hops):
         form = find_saml_form(resp.text)
         if form is None:
@@ -230,24 +205,21 @@ def follow_saml(sess: SafeSession, resp, max_hops: int = 6):
 
 
 def _already_tried(start_url):
-    raise LoginFailed("Still signed out after automatic sign-in. Run `python check.py --login`.")
+    raise LoginFailed("Gagal masuk secara otomatis. Jalankan `python check.py --login`.")
 
 
 def sso_login(sess: SafeSession, start_url: str, username: str, password: str, save_login_page: str | None = None):
-    """Open an app's SAML start URL. If SIMARI asks for a login, fill it in.
-    Returns the final response (inside the app)."""
     resp = sess.get(start_url)
     resp = follow_saml(sess, resp)
     form = find_login_form(resp.text)
     if form is None:
-        return resp  # already signed in at SIMARI (same session), nothing to fill
+        return resp
 
     if save_login_page:
         with open(save_login_page, "w", encoding="utf-8") as fh:
             fh.write(resp.text)
 
     if sess.browser_signin is not None:
-        # The browser starts its own SAML flow. Reopen the app with its new cookies.
         renew = sess.browser_signin
         sess.browser_signin = _already_tried
         renew(start_url)
@@ -259,31 +231,29 @@ def sso_login(sess: SafeSession, start_url: str, username: str, password: str, s
     _, captcha = parse_forms(resp.text)
     if captcha:
         raise CaptchaRequired(
-            "SIMARI's login page shows a captcha (" + ", ".join(captcha) + "), which this tool won't get "
-            "around. Run `python check.py --login` and sign in yourself in the window that opens; "
-            "later runs reuse that sign-in until it expires."
+            "SIMARI meminta verifikasi CAPTCHA (" + ", ".join(captcha) + "). Untuk melanjutkan, "
+            "jalankan `python check.py --login` dan masuk di jendela yang muncul. "
+            "Saka akan menggunakan sesi ini hingga kedaluwarsa."
         )
     if not username or not password:
-        raise LoginFailed("SIMARI wants a sign-in. Run `python check.py --login` (or set SIMARI_USERNAME "
-                          "and SIMARI_PASSWORD in .env).")
+        raise LoginFailed("Masuk ke SIMARI terlebih dahulu. Jalankan `python check.py --login` (atau atur SIMARI_USERNAME "
+                          "dan SIMARI_PASSWORD di .env).")
 
     data = fill_login_form(form, username, password)
     action = urljoin(resp.url, form.action) if form.action else resp.url
     if form.method == "post":
         resp = sess.post_login(action, data)
     else:
-        raise LoginFailed("SIMARI's login form doesn't use POST; refusing to put a password in a URL.")
+        raise LoginFailed("Formulir SIMARI tidak menggunakan POST. Saka tidak akan mengirim kata sandi melalui URL.")
     resp = follow_saml(sess, resp)
 
-    # Some identity providers drop you on their own home page after the login
-    # instead of going back to the app. Ask the app once more; SIMARI now knows us.
     if find_login_form(resp.text) is None and urlparse(resp.url).netloc != urlparse(start_url).netloc:
         resp = follow_saml(sess, sess.get(start_url))
 
     if find_login_form(resp.text) is not None:
         hint = _error_hint(resp.text)
-        raise LoginFailed("SIMARI didn't accept the login" + (f": {hint}" if hint else ".") +
-                          " Check SIMARI_USERNAME (usually your NIM) and SIMARI_PASSWORD.")
+        raise LoginFailed("SIMARI menolak permintaan masuk" + (f": {hint}" if hint else ".") +
+                          " Periksa SIMARI_USERNAME (biasanya NIM) dan SIMARI_PASSWORD.")
     return resp
 
 

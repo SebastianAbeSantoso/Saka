@@ -1,6 +1,3 @@
-"""Offline tests: sample pages and mocked responses, no network, no login.
-Run with:  python -m unittest discover -s tests -v
-"""
 import json
 import os
 import sys
@@ -12,10 +9,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from ulm_checker import browser_login, cli, courses, elearning, presensi, saved_session  # noqa: E402
-from ulm_checker.tracker import Store, diff  # noqa: E402
-from ulm_checker.config import Config, load_config, load_dotenv  # noqa: E402
-from ulm_checker.sso import (CaptchaRequired, LoginFailed, SafeSession, UnsafeRequest,  # noqa: E402
+from saka import browser_login, cli, courses, elearning, presensi, saved_session
+from saka.tracker import Store, diff
+from saka.config import Config, load_config, load_dotenv
+from saka.sso import (CaptchaRequired, LoginFailed, SafeSession, UnsafeRequest,
                              fill_login_form, find_login_form, find_saml_form, parse_forms, sso_login)
 
 FIX = ROOT / "tests" / "fixtures"
@@ -25,8 +22,6 @@ WITA = timezone(timedelta(hours=8), "WITA")
 def fx(name):
     return (FIX / name).read_text(encoding="utf-8")
 
-
-# ------------------------------------------------------------------ fake HTTP
 
 class FakeResp:
     def __init__(self, url, text="", status=200):
@@ -41,7 +36,6 @@ class FakeResp:
 
 
 class FakeSession:
-    """Routes by (method, url-prefix). Records every call."""
 
     def __init__(self, routes):
         self.routes = routes
@@ -61,8 +55,6 @@ class FakeSession:
     def post(self, url, **kw):
         return self._route("POST", url, **kw)
 
-
-# ------------------------------------------------------------------ tests
 
 class TestEnv(unittest.TestCase):
     def test_dotenv(self):
@@ -96,8 +88,8 @@ class TestForms(unittest.TestCase):
         self.assertEqual(data["LoginForm[username]"], "user1")
         self.assertEqual(data["LoginForm[password]"], "secret")
         self.assertEqual(data["_csrf"], "abc123csrf")
-        self.assertEqual(data["LoginForm[rememberMe]"], "0")  # unticked box isn't sent
-        self.assertNotIn("q", data)  # the search form is a different form
+        self.assertEqual(data["LoginForm[rememberMe]"], "0")
+        self.assertNotIn("q", data)
 
     def test_captcha_detected(self):
         _, markers = parse_forms(fx("simari_login_captcha.html"))
@@ -129,7 +121,6 @@ class TestSafety(unittest.TestCase):
                                  [{"methodname": "mod_assign_submit_for_grading"}])
 
     def test_no_post_besides_login_and_saml_in_full_run(self):
-        """Simulate the whole presensi flow and check every POST it makes."""
         portal = "https://portalakademik-mhs.ulm.ac.id"
         simari = "https://simari.ulm.ac.id"
         state = {"logged_in": False}
@@ -159,7 +150,6 @@ class TestSafety(unittest.TestCase):
         self.assertEqual([p[1] for p in posts], [f"{simari}/site/login", f"{portal}/saml/acs"])
         self.assertFalse(any("buat_presensi" in c[1] for c in fake.calls))
 
-        # wrong password gives a clear error
         state["logged_in"] = False
         with self.assertRaises(LoginFailed) as cm:
             presensi.fetch_presensi(SafeSession(session=fake), portal, "u", "wrong", WITA)
@@ -189,7 +179,7 @@ class TestSafety(unittest.TestCase):
                             ("GET", f"{portal}/Presensi/krsGrid"): "<html>login again</html>"})
         with self.assertRaises(RuntimeError) as cm:
             presensi.fetch_presensi(SafeSession(session=fake), portal, "u", "p", WITA)
-        self.assertIn("web page instead", str(cm.exception))
+        self.assertIn("mengirim halaman web", str(cm.exception))
 
     def test_captcha_stops_login(self):
         fake = FakeSession({("GET", "https://a/start"): lambda u, k: FakeResp("https://simari/login",
@@ -206,10 +196,9 @@ class TestElearning(unittest.TestCase):
         rag = items[0]
         self.assertEqual(rag.title, "Evaluasi RAG is due")
         self.assertEqual(rag.course, "Kecerdasan Bisnis, Paralel 2")
-        # 16 Dec 16:00 UTC is Thursday 17 Dec 00:00 in Banjarmasin, like the e-learning page shows
         self.assertEqual(rag.due.astimezone(WITA).strftime("%a %d %b %H:%M"), "Thu 17 Dec 00:00")
         self.assertEqual(items[1].due.astimezone(WITA).strftime("%d %H:%M"), "17 08:00")
-        self.assertEqual(items[3].due.astimezone(WITA).strftime("%d %H:%M"), "28 23:59")  # all-day event
+        self.assertEqual(items[3].due.astimezone(WITA).strftime("%d %H:%M"), "28 23:59")
 
     def test_window(self):
         now = datetime(2026, 12, 15, 11, 30, tzinfo=WITA)
@@ -253,7 +242,7 @@ class TestCourses(unittest.TestCase):
     def test_course_page(self):
         c = courses.Course(id="549", name="Visualisasi Data", url="")
         acts, sec = courses.parse_course_page(fx("course_page.html"), c, self.base)
-        self.assertEqual(sec, [])  # all sections are on the page already
+        self.assertEqual(sec, [])
         got = {(a.cmid, a.modtype, a.name, a.section, a.completion) for a in acts}
         self.assertEqual(got, {
             ("13003", "forum", "Forum Diskusi", "General", ""),
@@ -267,7 +256,7 @@ class TestCourses(unittest.TestCase):
         c = courses.Course(id="600", name="X", url="")
         acts, sec = courses.parse_course_page(fx("course_page_onesection.html"), c, self.base)
         self.assertEqual(sec, [f"{self.base}/course/view.php?id=600&section=1",
-                               f"{self.base}/course/view.php?id=600&section=2"])  # not course 999
+                               f"{self.base}/course/view.php?id=600&section=2"])
         self.assertEqual([a.name for a in acts], ["Pengumuman"])
 
     def test_activity_pages(self):
@@ -278,7 +267,7 @@ class TestCourses(unittest.TestCase):
         self.assertEqual(a.submission, "Submitted for grading")
         self.assertEqual(a.grading, "Not graded")
         q = courses.Activity("13002", "549", "VD", "", "quiz", "Kuis 2", "")
-        courses.parse_activity_page(fx("quiz_id.html"), q, WITA)  # Indonesian labels and months
+        courses.parse_activity_page(fx("quiz_id.html"), q, WITA)
         self.assertEqual((q.opens, q.closes), ("2026-12-14T13:00:00+08:00", "2026-12-19T23:59:00+08:00"))
         f = courses.Activity("13003", "549", "VD", "", "forum", "F", "")
         courses.parse_activity_page(fx("forum_plain.html"), f, WITA)
@@ -332,11 +321,10 @@ class TestCourses(unittest.TestCase):
         uas = [a for a in found[0].activities if a.cmid == "13001"][0]
         self.assertEqual(uas.due, "2026-12-17T08:00:00+08:00")
         self.assertEqual(uas.submission, "No submissions have been made yet")
-        # the resource has no dates, so its page isn't opened
         self.assertFalse(any("/mod/resource/" in c[1] for c in fake.calls))
         self.assertTrue(any("Tugas Minggu 2" in l for l in lines))
         posts = [c for c in fake.calls if c[0] == "POST"]
-        self.assertEqual(len(posts), 1)  # only the read-only course list
+        self.assertEqual(len(posts), 1)
 
     def test_one_bad_course_doesnt_stop_the_rest(self):
         base = self.base
@@ -373,11 +361,10 @@ class TestChanges(unittest.TestCase):
             first = cli.compare_and_save(cli.demo_results(cfg, t1, False), store, t1, log1)
             log1.close()
             text1 = cli.render(first, [], cfg, t1)
-            self.assertIn("first check", text1)
-            self.assertIn("UAS VISDAT", text1)  # first run lists what's coming up
-            self.assertNotIn("Tugas 1", text1)  # submitted, so not listed
+            self.assertIn("pemeriksaan pertama", text1)
+            self.assertIn("UAS VISDAT", text1)
+            self.assertNotIn("Tugas 1", text1)
 
-            # same data again an hour later: nothing changed
             same = cli.compare_and_save(cli.demo_results(cfg, t1, False), store, t1, lambda m: None)
             self.assertEqual(same["elearning-courses"][0], [])
             self.assertEqual(same["presensi"][0], [])
@@ -386,13 +373,12 @@ class TestChanges(unittest.TestCase):
             second = cli.compare_and_save(cli.demo_results(cfg, t2, True), store, t2, log2)
             log2.close()
             text2 = cli.render(second, [], cfg, t2, log_path=log2.path)
-            self.assertIn("NEW      Visualisasi Data: Poster A3 (assign, due Rab 16 Dec 23:59)", text2)
-            self.assertIn("CHANGED  Visualisasi Data: UAS VISDAT: due date Kam 17 Dec 2026 08:00 -> Jum 18 Dec 2026 08:00", text2)
-            self.assertIn("CHANGED  Manajemen Proyek TI, Pertemuan 15: presensi upcoming -> open (until Sel 15 Dec 13:00)", text2)
-            self.assertNotIn("Tugas 1", text2)  # unchanged things aren't printed
+            self.assertIn("BARU     Visualisasi Data: Poster A3 (tugas, tenggat Rab 16 Des 23:59)", text2)
+            self.assertIn("BERUBAH  Visualisasi Data: UAS VISDAT: tenggat Kam 17 Des 2026 08:00 -> Jum 18 Des 2026 08:00", text2)
+            self.assertIn("BERUBAH  Manajemen Proyek TI, Pertemuan 15: presensi akan dibuka -> dibuka (hingga Sel 15 Des 13:00)", text2)
+            self.assertNotIn("Tugas 1", text2)
             self.assertNotIn("Kuis 2", text2)
 
-            # the log holds every activity read and the changes; changes.jsonl keeps history
             history = (Path(tmp) / "logs" / "changes.jsonl").read_text(encoding="utf-8").splitlines()
             self.assertEqual(len(history), 3)
             self.assertIn("Poster A3", log2.path.read_text(encoding="utf-8"))
@@ -401,17 +387,17 @@ class TestChanges(unittest.TestCase):
 
             notes = cli.notifications(second, cfg, t2, {})
             titles = sorted(t for t, _ in notes)
-            self.assertIn("Presensi is open", titles)
-            self.assertIn("New deadline", titles)
-            self.assertIn("Deadline moved", titles)
+            self.assertIn("Presensi dibuka", titles)
+            self.assertIn("Tenggat baru", titles)
+            self.assertIn("Tenggat berubah", titles)
 
     def test_failed_pages_dont_look_like_changes(self):
         old = {"cm:1": {"course_id": "9", "modtype": "assign", "due": "2026-12-20T08:00:00+08:00", "page_read": True},
                "cm:2": {"course_id": "8", "modtype": "assign", "due": "x", "page_read": True}}
         new = {"cm:2": {"course_id": "8", "modtype": "assign", "due": "", "page_read": False}}
         cli.carry_over(old, new, {"9"})
-        self.assertEqual(new["cm:1"]["due"], "2026-12-20T08:00:00+08:00")  # course 9 couldn't be read
-        self.assertEqual(new["cm:2"]["due"], "x")  # its page couldn't be read
+        self.assertEqual(new["cm:1"]["due"], "2026-12-20T08:00:00+08:00")
+        self.assertEqual(new["cm:2"]["due"], "x")
 
     def test_log_rotation(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -425,7 +411,6 @@ class TestChanges(unittest.TestCase):
 
 
 class TestSignInWindow(unittest.TestCase):
-    """SIMARI's real login page (seen Dec 2026) uses an invisible reCAPTCHA v3."""
     base = "https://elearning.ulm.ac.id"
 
     def test_real_simari_page_is_seen_as_captcha(self):
@@ -439,10 +424,9 @@ class TestSignInWindow(unittest.TestCase):
         with self.assertRaises(CaptchaRequired) as cm:
             sso_login(SafeSession(session=fake), f"{self.base}/auth/saml2/login.php", "u", "p")
         self.assertIn("--login", str(cm.exception))
-        self.assertFalse([c for c in fake.calls if c[0] == "POST"])  # the password is never sent
+        self.assertFalse([c for c in fake.calls if c[0] == "POST"])
 
     def test_saved_signin_is_used_without_a_password(self):
-        # No username/password in .env, but a saved sign-in exists: the course scan is tried.
         fake = FakeSession({
             ("GET", f"{self.base}/lib/ajax/service-nologin.php"): "[]",
             ("GET", f"{self.base}/auth/saml2/login.php"): "<html>in</html>",
@@ -460,7 +444,6 @@ class TestSignInWindow(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(len(results["elearning-courses"][0]), 5)
         self.assertEqual(len(results["presensi"][0]), 6)
-        # without it, the user is told to sign in
         _, errors = cli.collect(cfg, SafeSession(session=fake), lambda m: None, now)
         self.assertTrue(all("--login" in e for e in errors))
 
@@ -486,8 +469,6 @@ class TestSignInWindow(unittest.TestCase):
         self.assertFalse(f("https://portalakademik-mhs.ulm.ac.id/saml/acs", "portalakademik-mhs.ulm.ac.id"))
 
     def test_window_flow_with_a_fake_browser(self):
-        """Walks the --login flow with a stand-in for Playwright: the window opens on
-        SIMARI, the person signs in, the tool waits, visits the portal and saves cookies."""
         import types
         from unittest import mock
 
@@ -556,8 +537,8 @@ class TestSignInWindow(unittest.TestCase):
                 "https://elearning.ulm.ac.id/auth/saml2/login.php?wants", "elearning.ulm.ac.id",
                 "https://portalakademik-mhs.ulm.ac.id/saml/initLogin", "portalakademik-mhs.ulm.ac.id",
                 path, Path(tmp) / "profile", log=lambda m: None)
-            self.assertEqual(n, 2)  # the google.com cookie is dropped
-            self.assertEqual(pw.launched, [("chrome", False)])  # a visible window
+            self.assertEqual(n, 2)
+            self.assertEqual(pw.launched, [("chrome", False)])
             self.assertEqual(ctx.visited[1], "https://portalakademik-mhs.ulm.ac.id/saml/initLogin")
             self.assertTrue(ctx.closed)
 

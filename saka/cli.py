@@ -1,12 +1,3 @@
-"""Command line entry: python check.py [options]
-
-Each run:
-  1. reads everything (every course in e-learning, every class's presensi list),
-     writing each step to logs/run-<time>.log,
-  2. compares it with the previous run saved in state/,
-  3. prints only what changed (the first run prints what's coming up instead),
-  4. saves this run as the new comparison point.
-"""
 from __future__ import annotations
 
 import argparse
@@ -22,44 +13,51 @@ from . import elearning, notify, presensi, saved_session
 from .config import Config, load_config
 from .models import PresensiItem
 from .sso import CaptchaRequired, LoginFailed, SafeSession
-from .tracker import Change, Store, diff, fmt_val
+from .tracker import BULAN, DAYS_ID, Change, Store, diff, fmt_val
 
 HERE = Path(__file__).resolve().parent.parent
 FIXTURES = HERE / "tests" / "fixtures"
 
-DAYS_ID = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"]
-
 EL_FIELDS = ["name", "section", "modtype", "opens", "due", "closes", "cutoff", "submission", "grading", "completion"]
 CAL_FIELDS = ["title", "course", "due"]
-PR_FIELDS = ["window", "status", "opens", "closes"]  # can_fill already shows in window
+PR_FIELDS = ["window", "status", "opens", "closes"]
 
-FIELD_NAMES = {"window": "presensi", "can_fill": "can fill in", "due": "due date", "opens": "opens",
-               "closes": "closes", "cutoff": "cut-off", "submission": "submission", "grading": "grading",
-               "completion": "completion", "name": "name", "section": "section", "status": "status",
-               "modtype": "type", "title": "title", "course": "course"}
+FIELD_NAMES = {"window": "presensi", "can_fill": "dapat diisi", "due": "tenggat", "opens": "dibuka",
+               "closes": "ditutup", "cutoff": "batas akhir", "submission": "pengumpulan", "grading": "penilaian",
+               "completion": "penyelesaian", "name": "nama", "section": "bagian", "status": "status",
+               "modtype": "jenis", "title": "judul", "course": "mata kuliah"}
+
+LABELS = {"open": "dibuka", "upcoming": "akan dibuka", "missed": "terlewat", "done": "selesai",
+          "recheck": "periksa ulang", "closed": "ditutup", "unknown": "belum diketahui", "assign": "tugas", "quiz": "kuis",
+          "resource": "berkas", "page": "halaman", "book": "buku", "folder": "folder", "url": "tautan",
+          "Submitted for grading": "Sudah dikumpulkan", "Not graded": "Belum dinilai",
+          "No submissions have been made yet": "Belum dikumpulkan", "Graded": "Sudah dinilai"}
+
+
+def display(value):
+    return LABELS.get(value, fmt_val(value))
+
 
 DONE_SUBMISSION = ("submitted", "terkirim", "sudah dikumpulkan", "dikirim untuk dinilai")
 
 
-# ---------------------------------------------------------------- formatting
-
 def fmt_when(dt: datetime, tz) -> str:
     d = dt.astimezone(tz)
-    return f"{DAYS_ID[d.weekday()]} {d:%d %b %H:%M}"
+    return f"{DAYS_ID[d.weekday()]} {d:%d} {BULAN[d.month - 1]} {d:%H:%M}"
 
 
 def fmt_left(delta: timedelta) -> str:
     secs = int(delta.total_seconds())
     if secs < 0:
-        return "overdue"
+        return "lewat tenggat"
     days, rem = divmod(secs, 86400)
     hours, rem = divmod(rem, 3600)
     mins = rem // 60
     if days:
-        return f"{days}d {hours}h left"
+        return f"{days} hari {hours} jam lagi"
     if hours:
-        return f"{hours}h {mins}m left"
-    return f"{mins}m left"
+        return f"{hours} jam {mins} menit lagi"
+    return f"{mins} menit lagi"
 
 
 def _dt(s: str | None):
@@ -79,25 +77,26 @@ def change_line(c: Change, tz) -> str:
     if c.kind == "new":
         bits = []
         if r.get("modtype"):
-            bits.append(r["modtype"])
+            bits.append(display(r["modtype"]))
         dl = r.get("due") or r.get("closes") or r.get("cutoff")
         if dl and c.area == "elearning":
-            bits.append(f"due {fmt_when(_dt(dl), tz)}")
+            bits.append(f"tenggat {fmt_when(_dt(dl), tz)}")
         if c.area == "presensi":
-            bits.append(r.get("window", ""))
+            bits.append(display(r.get("window", "unknown")))
             if r.get("opens"):
-                bits.append(f"{fmt_when(_dt(r['opens']), tz)} to "
+                bits.append(f"{fmt_when(_dt(r['opens']), tz)} hingga "
                             f"{fmt_when(_dt(r['closes']), tz) if r.get('closes') else '?'}")
         if r.get("submission"):
-            bits.append(r["submission"])
+            bits.append(display(r["submission"]))
         bits = [b for b in bits if b]
-        return f"NEW      {c.label}" + (f" ({', '.join(bits)})" if bits else "")
+        return f"BARU     {c.label}" + (f" ({', '.join(bits)})" if bits else "")
     if c.kind == "removed":
-        return f"REMOVED  {c.label}"
+        return f"DIHAPUS  {c.label}"
     extra = ""
     if c.field == "window" and c.new == "open" and r.get("closes"):
-        extra = f" (until {fmt_when(_dt(r['closes']), tz)})"
-    return f"CHANGED  {c.label}: {FIELD_NAMES.get(c.field, c.field)} {fmt_val(c.old)} -> {fmt_val(c.new)}{extra}"
+        extra = f" (hingga {fmt_when(_dt(r['closes']), tz)})"
+    show = display if c.field in ("window", "modtype", "submission", "grading", "completion") else fmt_val
+    return f"BERUBAH  {c.label}: {FIELD_NAMES.get(c.field, c.field)} {show(c.old)} -> {show(c.new)}{extra}"
 
 
 def is_done(r: dict) -> bool:
@@ -108,23 +107,22 @@ def is_done(r: dict) -> bool:
 
 
 def current_lines(area: str, records: dict, cfg: Config, now: datetime) -> list[str]:
-    """What's coming up, used for the first run and for --all."""
     tz, out = cfg.tz, []
     if area == "presensi":
         items = [PresensiItem.from_record(r) for r in records.values()]
         for p in sorted((p for p in items if p.state(now) == "open"), key=lambda p: p.closes or now):
-            until = f" until {fmt_when(p.closes, tz)} ({fmt_left(p.closes - now)})" if p.closes else ""
-            out.append(f"OPEN NOW  {p.course}, {p.meeting}{until}")
+            until = f" hingga {fmt_when(p.closes, tz)} ({fmt_left(p.closes - now)})" if p.closes else ""
+            out.append(f"DIBUKA     {p.course}, {p.meeting}{until}")
         ups = sorted((p for p in items if p.state(now) == "upcoming" and p.opens
                       and p.opens <= now + timedelta(days=cfg.lookahead_days)), key=lambda p: p.opens)
         for p in ups[:15]:
-            out.append(f"opens     {p.course}, {p.meeting}: {fmt_when(p.opens, tz)} to "
+            out.append(f"Akan dibuka  {p.course}, {p.meeting}: {fmt_when(p.opens, tz)} hingga "
                        f"{fmt_when(p.closes, tz) if p.closes else '?'}")
         missed = (p for p in items if p.state(now) == "missed" and p.closes and p.closes >= now - timedelta(days=14))
         for p in sorted(missed, key=lambda p: p.closes, reverse=True):
-            out.append(f"missed?   {p.course}, {p.meeting} (closed {fmt_when(p.closes, tz)}, "
-                       f"status: {p.status or 'none'})")
-        return out or ["Nothing open or coming up."]
+            out.append(f"Terlewat?  {p.course}, {p.meeting} (ditutup {fmt_when(p.closes, tz)}, "
+                       f"status: {p.status or 'tidak ada'})")
+        return out or ["Tidak ada presensi yang sedang atau akan dibuka."]
     rows = []
     for r in records.values():
         dl = _dt(r.get("due") or r.get("closes") or r.get("cutoff"))
@@ -134,10 +132,8 @@ def current_lines(area: str, records: dict, cfg: Config, now: datetime) -> list[
             rows.append((dl, r))
     for dl, r in sorted(rows, key=lambda x: x[0]):
         out.append(f"{fmt_when(dl, tz)}  {el_label(r)}  ({fmt_left(dl - now)})")
-    return out or [f"Nothing due in the next {cfg.lookahead_days} days."]
+    return out or [f"Tidak ada tenggat dalam {cfg.lookahead_days} hari ke depan."]
 
-
-# ---------------------------------------------------------------- reading everything
 
 def _msg(e: Exception) -> str:
     return str(e) if isinstance(e, (CaptchaRequired, LoginFailed)) else f"{type(e).__name__}: {e}"
@@ -145,8 +141,6 @@ def _msg(e: Exception) -> str:
 
 def collect(cfg: Config, sess: SafeSession, log, now: datetime, only: str | None = None,
             save_login_page: str | None = None, saved_signin: bool = False):
-    """Returns ({state_name: (records, summary)}, errors). An area that failed is
-    left out, so its saved snapshot stays as it was."""
     results: dict[str, tuple[dict, str]] = {}
     errors: list[str] = []
 
@@ -160,13 +154,13 @@ def collect(cfg: Config, sess: SafeSession, log, now: datetime, only: str | None
                                         save_login_page, cfg.courses_scope, cfg.delay)
                 recs = {a.key: a.as_record() for c in found for a in c.activities}
                 bad = [c for c in found if c.failed]
-                summary = f"{len(found)} courses, {len(recs)} activities read"
+                summary = f"{len(found)} mata kuliah, {len(recs)} aktivitas"
                 if bad:
-                    summary += f"; {len(bad)} course(s) couldn't be read and kept from last time"
-                    errors.append("E-learning: couldn't read " + ", ".join(c.name for c in bad) + " (see the log)")
+                    summary += f"; {len(bad)} mata kuliah gagal dibaca sehingga data sebelumnya dipertahankan"
+                    errors.append("Moodle: gagal membaca " + ", ".join(c.name for c in bad) + " (lihat catatan)")
                 results["elearning-courses"] = (recs, summary, {c.id for c in bad})
             except Exception as e:
-                errors.append(f"E-learning: {_msg(e)}")
+                errors.append(f"Moodle: {_msg(e)}")
                 log(f"e-learning scan failed: {_msg(e)}")
                 if cfg.ical_url:
                     log("falling back to the calendar link")
@@ -180,28 +174,28 @@ def collect(cfg: Config, sess: SafeSession, log, now: datetime, only: str | None
                     log(f"  {d.due.isoformat()} {d.course!r} {d.title!r}")
                     recs[f"cal:{d.uid or d.title}"] = {"title": d.title, "course": d.course,
                                                         "due": d.due.isoformat(), "url": d.url}
-                results["elearning-calendar"] = (recs, f"{len(recs)} calendar events read", set())
+                results["elearning-calendar"] = (recs, f"{len(recs)} agenda kalender", set())
             except Exception as e:
-                errors.append(f"E-learning calendar: {_msg(e)}")
+                errors.append(f"Kalender Moodle: {_msg(e)}")
         if source == "none":
-            errors.append("E-learning: run `python check.py --login` to sign in, or set ELEARNING_ICAL_URL in .env")
+            errors.append("Moodle: jalankan `python check.py --login` untuk masuk atau atur ELEARNING_ICAL_URL di .env")
 
     if cfg.check_presensi and only in (None, "presensi"):
         try:
             if not (cfg.has_login or saved_signin):
-                raise LoginFailed("presensi needs a sign-in: run `python check.py --login`")
+                raise LoginFailed("presensi memerlukan sesi aktif. Jalankan `python check.py --login`")
             items = presensi.fetch_presensi(sess, cfg.portal_base, cfg.username, cfg.password, cfg.tz,
                                             save_login_page, log, cfg.delay)
             recs = {p.key: p.as_record(now) for p in items}
             classes = len({r["class_id"] for r in recs.values()})
-            results["presensi"] = (recs, f"{classes} classes, {len(recs)} meetings read", set())
+            results["presensi"] = (recs, f"{classes} kelas, {len(recs)} pertemuan", set())
         except Exception as e:
             errors.append(f"Presensi: {_msg(e)}")
             log(f"presensi failed: {_msg(e)}")
     return results, errors
 
 
-AREA_TITLES = {"elearning-courses": "E-LEARNING", "elearning-calendar": "E-LEARNING (calendar link)",
+AREA_TITLES = {"elearning-courses": "MOODLE", "elearning-calendar": "MOODLE (tautan kalender)",
                "presensi": "PRESENSI (Portal Akademik)"}
 
 
@@ -209,9 +203,6 @@ CARRY_FIELDS = ("opens", "due", "closes", "cutoff", "submission", "grading")
 
 
 def carry_over(old: dict, recs: dict, keep_courses: set) -> None:
-    """Don't report things as removed or blanked just because a page failed to load:
-    keep last run's records for courses that couldn't be read, and last run's dates
-    for activities whose own page couldn't be read."""
     for key, rec in old.items():
         if rec.get("course_id") in keep_courses and key not in recs:
             recs[key] = rec
@@ -222,7 +213,6 @@ def carry_over(old: dict, recs: dict, keep_courses: set) -> None:
 
 
 def compare_and_save(results: dict, store: Store, now: datetime, log):
-    """Returns {name: (changes, or None on the first run; previous check time; summary; records)}."""
     out = {}
     for name, (recs, summary, keep_courses) in results.items():
         old, saved_at = store.load(name)
@@ -249,37 +239,35 @@ def compare_and_save(results: dict, store: Store, now: datetime, log):
 def render(compared: dict, errors: list[str], cfg: Config, now: datetime, show_all: bool = False,
            log_path: Path | None = None) -> str:
     tz = cfg.tz
-    lines = [f"ULM checker, {fmt_when(now, tz)} ({cfg.tz_name})", ""]
+    lines = [f"Saka, {fmt_when(now, tz)} ({cfg.tz_name})", ""]
     for name in ("presensi", "elearning-courses", "elearning-calendar"):
         if name not in compared:
             continue
         changes, prev, summary, recs = compared[name]
         area = "presensi" if name == "presensi" else "elearning"
         if changes is None:
-            lines.append(f"{AREA_TITLES[name]}: first check ({summary}). Saved; next runs show only changes.")
+            lines.append(f"{AREA_TITLES[name]}: pemeriksaan pertama ({summary}). Data tersimpan. Pemeriksaan berikutnya hanya menampilkan perubahan.")
             lines += ["  " + l for l in current_lines(area, recs, cfg, now)]
         else:
             when = fmt_when(datetime.fromisoformat(prev), tz) if prev else "?"
             if changes:
                 n = len(changes)
-                lines.append(f"{AREA_TITLES[name]}: {n} change{'s' if n != 1 else ''} since {when}")
+                lines.append(f"{AREA_TITLES[name]}: {n} perubahan sejak {when}")
                 order = {"new": 0, "changed": 1, "removed": 2}
                 for c in sorted(changes, key=lambda c: (order[c.kind], c.label)):
                     lines.append("  " + change_line(c, tz))
             else:
-                lines.append(f"{AREA_TITLES[name]}: no changes since {when} ({summary})")
+                lines.append(f"{AREA_TITLES[name]}: tidak ada perubahan sejak {when} ({summary})")
             if show_all:
-                lines.append("  -- everything coming up --")
+                lines.append("  -- agenda mendatang --")
                 lines += ["  " + l for l in current_lines(area, recs, cfg, now)]
         lines.append("")
     for e in errors:
         lines.append(f"! {e}")
     if log_path:
-        lines.append(f"Full log: {log_path}")
+        lines.append(f"Catatan lengkap: {log_path}")
     return "\n".join(lines).rstrip() + "\n"
 
-
-# ---------------------------------------------------------------- notifications
 
 def notifications(compared: dict, cfg: Config, now: datetime, sent: dict) -> list[tuple[str, str]]:
     out = []
@@ -288,12 +276,12 @@ def notifications(compared: dict, cfg: Config, now: datetime, sent: dict) -> lis
         for c in changes or []:
             r = c.record or {}
             if c.area == "presensi" and c.field == "window" and c.new == "open":
-                until = f" until {fmt_when(_dt(r['closes']), tz)}" if r.get("closes") else ""
-                out.append(("Presensi is open", f"{c.label}{until}"))
+                until = f" hingga {fmt_when(_dt(r['closes']), tz)}" if r.get("closes") else ""
+                out.append(("Presensi dibuka", f"{c.label}{until}"))
             elif c.area == "elearning" and c.kind == "new" and (r.get("due") or r.get("closes")):
-                out.append(("New deadline", f"{c.label}, due {fmt_when(_dt(r.get('due') or r.get('closes')), tz)}"))
+                out.append(("Tenggat baru", f"{c.label}, tenggat {fmt_when(_dt(r.get('due') or r.get('closes')), tz)}"))
             elif c.area == "elearning" and c.field in ("due", "closes") and c.new:
-                out.append(("Deadline moved", f"{c.label}: now {fmt_when(_dt(c.new), tz)}"))
+                out.append(("Tenggat berubah", f"{c.label}: kini {fmt_when(_dt(c.new), tz)}"))
         if not name.startswith("elearning"):
             continue
         for key, r in recs.items():
@@ -305,14 +293,12 @@ def notifications(compared: dict, cfg: Config, now: datetime, sent: dict) -> lis
                 if timedelta(0) <= left <= limit:
                     skey = f"{key}:{dl.isoformat()}"
                     if not notify.already_sent(sent, skey, stage):
-                        out.append((f"Due in {fmt_left(left).replace(' left', '')}", el_label(r)))
+                        out.append((f"Tenggat {fmt_left(left)}", el_label(r)))
                         notify.mark_sent(sent, skey, stage)
                         notify.mark_sent(sent, skey, f"{cfg.notify_hours}h")
                     break
     return out
 
-
-# ---------------------------------------------------------------- demo (sample data)
 
 def demo_results(cfg: Config, now: datetime, second: bool) -> dict:
     tz = cfg.tz
@@ -324,7 +310,7 @@ def demo_results(cfg: Config, now: datetime, second: bool) -> dict:
     for a in acts:
         if a.cmid in pages:
             moodle.parse_activity_page((FIXTURES / pages[a.cmid]).read_text(encoding="utf-8"), a, tz)
-    if second:  # pretend the lecturer moved the UAS deadline and added a task
+    if second:
         for a in acts:
             if a.cmid == "13001":
                 a.due = datetime(2026, 12, 18, 8, 0, tzinfo=tz).isoformat()
@@ -334,40 +320,40 @@ def demo_results(cfg: Config, now: datetime, second: bool) -> dict:
     el = {a.key: a.as_record() for a in acts}
     pres = presensi.parse_meetings(json.loads((FIXTURES / "presensi_grid.json").read_text(encoding="utf-8")),
                                    "Manajemen Proyek TI", tz, "552010001403")
-    if not second:  # at 09:00 the lecturer hasn't opened today's presensi yet
+    if not second:
         for p in pres:
             p.can_fill = False
     pr = {p.key: p.as_record(now) for p in pres}
-    return {"elearning-courses": (el, f"1 course, {len(el)} activities read", set()),
-            "presensi": (pr, f"1 class, {len(pr)} meetings read", set())}
+    return {"elearning-courses": (el, f"1 mata kuliah, {len(el)} aktivitas", set()),
+            "presensi": (pr, f"1 kelas, {len(pr)} pertemuan", set())}
 
-
-# ---------------------------------------------------------------- main
 
 def safe_error(error):
     if "--login" in error:
-        return "SIMARI needs attention. Choose Sign in and run the check again."
-    if error.startswith(("Discord delivery", "Desktop alerts", "Could not open Portal", "Hadir unverified")):
+        return "Masuk kembali ke SIMARI, lalu ulangi pemeriksaan."
+    if error.startswith(("Pengiriman ke Discord", "Notifikasi komputer", "Gagal membuka Portal", "Status Hadir belum terverifikasi")):
         return error
     area = error.split(":", 1)[0]
-    return (area if area in ("E-learning", "Presensi", "E-learning calendar") else "Check") + " incomplete. See the local run log."
+    return (area if area in ("Moodle", "Presensi", "Kalender Moodle") else "Pemeriksaan") + " belum lengkap. Lihat catatan lokal."
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Check ULM e-learning and Portal Akademik presensi, and report "
-                                             "what changed since the last run.")
-    ap.add_argument("--env", default=str(HERE / ".env"), help="path to your .env (default: next to check.py)")
-    ap.add_argument("--days", type=int, help="days ahead for the 'coming up' list (default LOOKAHEAD_DAYS or 14)")
-    ap.add_argument("--only", choices=["elearning", "presensi"], help="check just one of the two")
-    ap.add_argument("--all", action="store_true", help="also list everything coming up, not just changes")
-    ap.add_argument("--notify", action="store_true", help="also show desktop notifications")
-    ap.add_argument("--json", action="store_true", help="print JSON instead of text")
-    ap.add_argument("--demo", action="store_true", help="two runs on sample data, no login, no network")
-    ap.add_argument("--login", action="store_true",
-                    help="open a browser window, sign in to SIMARI yourself, and save that sign-in for later runs")
-    ap.add_argument("--forget-login", action="store_true", help="delete the saved sign-in")
-    ap.add_argument("--save-login-page", metavar="FILE",
-                    help="if SIMARI shows its login form, save that page here (helps fix login trouble)")
+    ap = argparse.ArgumentParser(add_help=False, description="Periksa Moodle ULM dan presensi di Portal Akademik. "
+                                             "Tampilkan perubahan sejak pemeriksaan terakhir.")
+    options = ap.add_argument_group("Pilihan")
+    options.add_argument("-h", "--help", action="help", help="tampilkan bantuan dan keluar")
+    options.add_argument("--env", default=str(HERE / ".env"), help="lokasi .env (bawaan: di sebelah check.py)")
+    options.add_argument("--days", type=int, help="jumlah hari untuk agenda mendatang (bawaan: LOOKAHEAD_DAYS atau 14)")
+    options.add_argument("--only", choices=["elearning", "presensi"], help="periksa satu layanan saja")
+    options.add_argument("--all", action="store_true", help="sertakan agenda mendatang")
+    options.add_argument("--notify", action="store_true", help="tampilkan notifikasi komputer")
+    options.add_argument("--json", action="store_true", help="tampilkan hasil dalam format JSON")
+    options.add_argument("--demo", action="store_true", help="jalankan dua pemeriksaan dengan data contoh tanpa masuk atau terhubung ke internet")
+    options.add_argument("--login", action="store_true",
+                    help="masuk secara manual ke SIMARI di peramban dan simpan sesi")
+    options.add_argument("--forget-login", action="store_true", help="hapus sesi tersimpan")
+    options.add_argument("--save-login-page", metavar="BERKAS",
+                    help="simpan halaman masuk SIMARI di lokasi ini untuk menelusuri kendala")
     args = ap.parse_args(argv)
 
     cfg = load_config(args.env)
@@ -385,11 +371,11 @@ def main(argv: list[str] | None = None) -> int:
                 log = store.new_run_log(now)
                 compared = compare_and_save(demo_results(cfg, now, second=bool(i)), store, now, log)
                 log.close()
-                print(f"===== demo run {i + 1} =====")
+                print(f"===== pemeriksaan contoh {i + 1} =====")
                 print(render(compared, [], cfg, now, args.all))
                 if cfg.notify:
                     for t, m in notifications(compared, cfg, now, {}):
-                        print(f"[would notify] {t}: {m}")
+                        print(f"[contoh notifikasi] {t}: {m}")
         return 0
 
     now = datetime.now(tz)
@@ -401,8 +387,8 @@ def main(argv: list[str] | None = None) -> int:
         for p in (session_path,):
             if p.exists():
                 p.unlink()
-        print("Deleted the saved sign-in. The browser window's own profile is in "
-              f"{store.state_dir / 'browser-profile'}; delete that folder too to sign out there.")
+        print("Sesi tersimpan dihapus. Profil peramban berada di "
+              f"{store.state_dir / 'browser-profile'}. Hapus juga folder tersebut untuk keluar dari peramban.")
         return 0
     if args.login:
         return run_login(cfg, store, session_path)
@@ -424,9 +410,8 @@ def main(argv: list[str] | None = None) -> int:
                 if not info or not info["loaded"]:
                     raise LoginFailed("No session cookies.")
             except Exception as exc:
-                # Playwright errors can include field values and private SAML URLs.
-                raise LoginFailed(f"Automatic sign-in failed ({type(exc).__name__}). "
-                                  "Run `python check.py --login`.") from None
+                raise LoginFailed(f"Gagal masuk secara otomatis ({type(exc).__name__}). "
+                                  "Jalankan `python check.py --login`.") from None
         sess.browser_signin = renew
     try:
         results, errors = collect(cfg, sess, log, now, args.only, args.save_login_page, bool(info))
@@ -476,7 +461,7 @@ def run_login(cfg: Config, store: Store, session_path: Path) -> int:
     except Exception as e:
         print(f"! {e}")
         return 1
-    print("Done. Run `python check.py` now; it uses this sign-in until it expires.")
+    print("Selesai. Jalankan `python check.py` untuk menggunakan sesi ini hingga kedaluwarsa.")
     return 0
 
 

@@ -8,10 +8,10 @@ from datetime import datetime
 class Deadline:
     course: str
     title: str
-    due: datetime            # timezone-aware
+    due: datetime
     url: str = ""
     source: str = "e-learning"
-    done: bool | None = None  # None when the source doesn't say
+    done: bool | None = None
     uid: str = ""
 
     @property
@@ -22,12 +22,12 @@ class Deadline:
 @dataclass
 class PresensiItem:
     course: str
-    meeting: str             # "Pertemuan 15"
+    meeting: str
     opens: datetime | None
     closes: datetime | None
-    status: str              # Hadir / Sakit / Izin / Tanpa Keterangan / ""
-    can_fill: bool           # the portal's own isbisaabsen flag
-    self_service: bool       # "Presensi Mandiri"
+    status: str
+    can_fill: bool
+    self_service: bool
     topic: str = ""
     class_id: str = ""
     meeting_id: str = ""
@@ -59,11 +59,6 @@ class PresensiItem:
                    class_id=r.get("class_id", ""))
 
     def state(self, now: datetime) -> str:
-        """open    : window is running now and you aren't marked present yet
-        upcoming   : window opens later
-        missed     : window is over and you're still 'Tanpa Keterangan'
-        done       : already Hadir / Sakit / Izin
-        unknown    : no window given"""
         st = self.status.strip().lower()
         if st in ("hadir", "sakit", "izin", "ijin", "dispensasi"):
             return "done"

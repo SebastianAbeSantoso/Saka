@@ -1,6 +1,3 @@
-"""Helpers for ULM e-learning (Moodle at elearning.ulm.ac.id): the calendar
-link (ELEARNING_ICAL_URL) and the bits the per-course scan in courses.py needs.
-"""
 from __future__ import annotations
 
 import json
@@ -10,8 +7,6 @@ from urllib.parse import urlencode
 
 from .models import Deadline
 from .sso import SafeSession
-
-# ---------------------------------------------------------------- calendar link
 
 
 def _unfold(text: str) -> list[str]:
@@ -82,18 +77,15 @@ def fetch_ics(url: str, sess: SafeSession, tz: tzinfo) -> list[Deadline]:
     resp = sess.get(url)
     resp.raise_for_status()
     if "BEGIN:VCALENDAR" not in resp.text:
-        raise RuntimeError("ELEARNING_ICAL_URL didn't return a calendar. Make a new one in e-learning "
-                           "(Calendar > Export calendar > Get calendar URL).")
+        raise RuntimeError("ELEARNING_ICAL_URL tidak menghasilkan kalender. Buat tautan baru di Moodle "
+                           "(Kalender > Ekspor kalender > Dapatkan URL kalender).")
     return parse_ics(resp.text, tz)
 
-
-# ---------------------------------------------------------------- Moodle session
 
 PUBLIC_CONFIG_PATH = "/lib/ajax/service-nologin.php"
 
 
 def saml_start_url(sess: SafeSession, base: str) -> str:
-    """Ask Moodle (no login needed) which SAML link its login page uses."""
     body = json.dumps([{"index": 0, "methodname": "tool_mobile_get_public_config", "args": {}}])
     url = f"{base}{PUBLIC_CONFIG_PATH}?{urlencode({'info': 'tool_mobile_get_public_config', 'args': body})}"
     try:

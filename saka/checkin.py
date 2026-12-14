@@ -1,4 +1,3 @@
-"""One-shot browser check-in for a meeting the student has confirmed attending."""
 from __future__ import annotations
 
 import hashlib
@@ -31,10 +30,10 @@ def eligible(key, r, now):
 
 def permit(folder, key, r, now):
     if not auto.preferences(folder)["auto_hadir"] or not eligible(key, r, now):
-        raise ValueError("Refresh presensi and confirm only an active or imminent self-service meeting.")
+        raise ValueError("Perbarui presensi dan konfirmasikan hanya pertemuan yang sudah atau akan segera dibuka untuk presensi mandiri.")
     token = identity(key, r)
     if (folder / ("attempt-" + token)).exists():
-        raise ValueError("Already attempted. Verify your status in Portal Akademik.")
+        raise ValueError("Saka sudah mencoba mengisi presensi. Periksa statusmu di Portal Akademik.")
     auto.write(folder / "confirmed.json", {"token": token, "until": (now + timedelta(minutes=30)).isoformat()})
 
 
@@ -45,7 +44,6 @@ def confirmed(folder, now):
 
 
 def _click(page, key, r):
-    """Only use an unambiguous, labelled control for the requested class and meeting."""
     _, class_id, meeting_id = key.split(":")
     page.set_default_timeout(6000)
     page.goto(auto.PORTAL, wait_until="domcontentloaded", timeout=20000)
@@ -63,7 +61,6 @@ def _click(page, key, r):
     expand = group.get_by_role("button", name=re.compile(r"^(Detail|Lihat Presensi|Daftar Pertemuan)$", re.I))
     if expand.count() == 1:
         expand.click()
-    # A matching number like "15" alone is ambiguous across courses.
     row = page.locator(f'tr[data-id-kelas="{class_id}"][data-kode-pertemuan="{meeting_id}"]')
     if not row.count():
         row = page.locator("tr").filter(has=page.get_by_text(r["meeting"], exact=True)).filter(
@@ -81,7 +78,6 @@ def _click(page, key, r):
 
 
 def inspect_controls(page):
-    """Only predefined vocabulary and counts. Never save page text or attribute values."""
     if urlsplit(page.url).netloc != urlsplit(auto.PORTAL).netloc:
         return "Outside Portal Akademik. Check your login."
     return page.evaluate("""() => {
@@ -137,7 +133,6 @@ def attempt(results, sess, cfg, folder, errors, log):
         if (identity(key, r) != token or not eligible(key, r, now) or not r["can_fill"]
                 or datetime.fromisoformat(r["opens"]) > now):
             continue
-        # Claim once before any click, including when a response is lost.
         try:
             (folder / ("attempt-" + token)).touch(exist_ok=False)
         except FileExistsError:
@@ -164,5 +159,5 @@ def attempt(results, sess, cfg, folder, errors, log):
                     return
         except Exception as exc:
             log("Check-in could not be verified: " + type(exc).__name__)
-        errors.append("Hadir unverified. Check Portal Akademik now. No automatic retry.")
+        errors.append("Status Hadir belum terverifikasi. Segera periksa Portal Akademik. Saka tidak akan mencoba lagi secara otomatis.")
         return

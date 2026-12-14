@@ -1,4 +1,3 @@
-"""Offline checks for the CLI and SIMARI's browser form."""
 import io
 import json
 import os
@@ -8,10 +7,10 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from ulm_checker import browser_login, cli, saved_session
-from ulm_checker.config import Config
-from ulm_checker.sso import SafeSession
-from test_checker import FakeSession, fx
+from saka import browser_login, cli, saved_session
+from saka.config import Config
+from saka.sso import SafeSession
+from test_saka import FakeSession, fx
 
 MOODLE = "https://elearning.ulm.ac.id"
 PORTAL = "https://portalakademik-mhs.ulm.ac.id"

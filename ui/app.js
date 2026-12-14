@@ -77,10 +77,13 @@ const title=r=>r.name||r.title||'Aktivitas';
 const state=r=>r.done?'Dikumpulkan':!deadline(r)?'Tanpa tenggat':due(r)<now()?'Lewat tenggat':r.modtype==='quiz'?'Belum dikerjakan':'Belum selesai';
 const meetState=r=>r.confirmed?'Dikonfirmasi':({open:'Terbuka',upcoming:'Mendatang',missed:'Terlewat',done:r.status||'Tercatat',recheck:'Periksa ulang'})[r.window]||'Tanpa jadwal';
 const kind=r=>({new:'Baru',changed:'Diubah',removed:'Dihapus'})[r.kind]||r.kind||'Diubah';
-const fmtValue=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\dT/.test(v)?date(v):String(v??'—');
+const fieldName=f=>({due:'Tenggat',opens:'Mulai',closes:'Selesai',window:'Jadwal',status:'Status',name:'Nama',title:'Judul',course:'Mata kuliah',section:'Bagian',modtype:'Jenis',cutoff:'Batas akhir',submission:'Pengumpulan',grading:'Penilaian',completion:'Penyelesaian'})[f]||f;
+const valueLabels=new Map(Object.entries({open:'Terbuka',upcoming:'Mendatang',done:'Selesai',missed:'Terlewat',recheck:'Periksa ulang',unknown:'Belum diketahui',assign:'Tugas',quiz:'Kuis',resource:'Berkas',page:'Halaman',book:'Buku',url:'Tautan','Submitted for grading':'Sudah dikumpulkan','No submissions have been made yet':'Belum dikumpulkan','Not graded':'Belum dinilai',Graded:'Sudah dinilai'}));
+const localValue=(v,f)=>['window','modtype','submission','grading','completion'].includes(f)?valueLabels.get(v)??v:v;
+const fmtValue=(v,f)=>typeof v==='string'&&/^\d{4}-\d\d-\d\dT/.test(v)?date(v):String(v??'—');
 const lastChanges=()=>D.history.length?D.changes.filter(r=>Date.parse(r.at)===Date.parse(D.history[0].time)):D.changes;
 function toast(msg){
- clearTimeout(notice);$('toast').textContent=({'Settings saved.':'Pengaturan disimpan.','Schedules overlap. Adjust the start or end time.':'Rentang waktu bertumpang tindih.','Check complete.':'Pemeriksaan selesai.','Check incomplete. Review run history.':'Pemeriksaan belum lengkap. Lihat Riwayat.','Choose at least one day of the week.':'Pilih setidaknya satu hari.','Session saved. Run a check to refresh your data.':'Sesi tersimpan. Jalankan pemeriksaan untuk memperbarui data.'})[msg]||msg;$('toast').hidden=false;
+ clearTimeout(notice);$('toast').textContent=msg;$('toast').hidden=false;
  notice=setTimeout(()=>$('toast').hidden=true,6000);
 }
 function drain(){
@@ -96,7 +99,7 @@ function urgent(){
  return '<article class="urgent"><div>'+badge(meetState(active))+'<h2>'+esc(active.course)+'</h2><p>'+esc(active.meeting)+'<span>'+(active.closes?'Tutup pukul '+time(active.closes):'Buka portal untuk detail')+'</span></p></div><div class="clock"><div><strong id="left"></strong><em>jam lagi</em></div><button class="primary" data-row="2-'+attendance.indexOf(active)+'">Buka presensi</button></div></article>';
 }
 function changeRows(rows){
- return rows.map(r=>item(3,D.changes.indexOf(r),esc(r.label),kind(r),(r.field?esc(({due:'Tenggat',opens:'Mulai',closes:'Selesai',window:'Jadwal',status:'Status'})[r.field]||r.field)+' · ':'')+date(r.at),'changes',r.field?'<span class="diff"><del>'+esc(fmtValue(r.old))+'</del>'+icon('next')+'<ins>'+esc(fmtValue(r.new))+'</ins></span>':'')).join('');
+ return rows.map(r=>item(3,D.changes.indexOf(r),esc(r.label),kind(r),(r.field?esc(fieldName(r.field))+' · ':'')+date(r.at),'changes',r.field?'<span class="diff"><del>'+esc(fmtValue(r.old,r.field))+'</del>'+icon('next')+'<ins>'+esc(fmtValue(r.new,r.field))+'</ins></span>':'')).join('');
 }
 function overview(){
  const days=D.prefs.LOOKAHEAD_DAYS,soon=activities.filter(r=>!r.done&&due(r)>=now()&&due(r)<=now()+days*86400000);
@@ -143,7 +146,7 @@ function side(){
  const link='<a href="#pengaturan">Pengaturan '+icon('settings')+'</a>';
  return [
  '<h2>'+(D.paused?'Perlu masuk':D.due?'Jadwal berikutnya':'Pemeriksaan manual')+'</h2><p>'+(D.paused?'Masuk kembali ke SIMARI.':D.due?date(D.due):'Jadwal otomatis nonaktif.')+'</p>'+(first?'<p class="optional">Tenggat terdekat · '+esc(title(first).slice(0,85))+' · '+short(deadline(first))+'</p>':'')+(!D.saved&&!sample?act('login','Masuk SIMARI'):link),
- (D.courseParser===false&&!sample?'<p class="optional">Pemindai Moodle memerlukan beautifulsoup4. Jalankan Start-Checker.bat saat daring.</p>':'')+'<h2>'+activities.length+' aktivitas</h2><p>Terakhir diperiksa · '+date(D.courseTime)+'</p><a href="https://elearning.ulm.ac.id/my/" target="_blank" rel="noreferrer">Moodle '+icon('out')+'</a>'+act('elearning','Periksa aktivitas'),
+ (D.courseParser===false&&!sample?'<p class="optional">Pemindai Moodle memerlukan beautifulsoup4. Jalankan Saka.bat saat daring.</p>':'')+'<h2>'+activities.length+' aktivitas</h2><p>Terakhir diperiksa · '+date(D.courseTime)+'</p><a href="https://elearning.ulm.ac.id/my/" target="_blank" rel="noreferrer">Moodle '+icon('out')+'</a>'+act('elearning','Periksa aktivitas'),
  '<h2>Pertemuan berikutnya</h2><p>'+(next?esc(next.course)+' · '+date(next.opens):'Belum ada jadwal.')+'</p>'+portal+act('presensi','Periksa presensi'),
  '<h2>Hasil pemeriksaan</h2><p>'+D.history.length+' pemeriksaan tersimpan.</p><p>'+esc(D.history[0]?.errors[0]||'')+'</p>'+link,''
  ][page];
@@ -192,7 +195,7 @@ function settings(){
  group('Akun SIMARI','user','<small>'+(D.saved?'Sesi tersimpan. ':'Belum ada sesi. ')+'Kredensial disimpan di berkas .env lokal tanpa enkripsi.</small>'+secret('SIMARI_USERNAME','Nama pengguna / NIM')+secret('SIMARI_PASSWORD','Kata sandi')+button('login','Masuk manual')+button('forget','Hapus sesi'),!D.saved||D.paused)+
  group('Pembelajaran daring','book',box('CHECK_ELEARNING','Periksa pembelajaran daring')+select('ELEARNING_SOURCE','Sumber tenggat',{auto:'Otomatis',calendar:'Kalender',courses:'Mata kuliah'})+select('COURSES','Cakupan',{inprogress:'Semester ini',all:'Semua'})+secret('ELEARNING_ICAL_URL','URL ekspor kalender')+num('LOOKAHEAD_DAYS','Hari ke depan di ringkasan',180))+
  group('Presensi','attendance',box('CHECK_PRESENSI','Periksa jadwal presensi')+box('auto_hadir','Tandai Hadir otomatis setelah saya mengonfirmasi pertemuan')+'<small>Eksperimental. Konfirmasi satu pertemuan mulai 15 menit sebelum dibuka. Berlaku 30 menit. Verifikasi hasil di portal.</small>'+box('open_portal','Buka portal saat presensi dibuka')+interval('presensi_interval','Pemeriksaan tambahan',[0,5,10,15,30,60])+portal)+
- group('Notifikasi','changes',box('NOTIFY','Notifikasi desktop')+box('deadlines','Tenggat dan pengingat')+num('NOTIFY_HOURS','Ingatkan berapa jam sebelumnya',168)+box('attendance','Presensi dibuka')+box('updates','Perubahan materi, pengumpulan, dan nilai')+box('failures','Kegagalan pemeriksaan atau masuk'))+
+ group('Notifikasi','changes',box('NOTIFY','Notifikasi komputer')+box('deadlines','Tenggat dan pengingat')+num('NOTIFY_HOURS','Ingatkan berapa jam sebelumnya',168)+box('attendance','Presensi dibuka')+box('updates','Perubahan materi, pengumpulan, dan nilai')+box('failures','Kegagalan pemeriksaan atau masuk'))+
  group('Discord','chat',box('discord','Kirim notifikasi ke Discord')+secret('DISCORD_WEBHOOK_URL','URL webhook')+button('test','Kirim pesan uji'))+
  '<div class="save split"><button type="submit" class="dark">Simpan pengaturan</button>'+button('discard','Batalkan perubahan')+'<small id="msg" role="status">'+(D.locked.length?'Sebagian opsi dikunci oleh lingkungan.':'')+'</small></div></form>';
 }
@@ -302,7 +305,7 @@ function render(){
  active=attendance.find(r=>r.window==='open'&&(!r.closes||Date.parse(r.closes)>now()));
  const today=date(now(),{weekday:'short',day:'numeric',month:'short',year:'numeric'});
  const label=sample?'Data contoh · Kembali': 'Data lokal · Lihat contoh';
- if(pop.open)pop.close();page=Math.max(0,urls.indexOf(location.hash));$('shell').dataset.p=page;one('.ghost').textContent=titles[page].toUpperCase();document.title=titles[page]+' | ULM Checker';
+ if(pop.open)pop.close();page=Math.max(0,urls.indexOf(location.hash));$('shell').dataset.p=page;one('.ghost').textContent=titles[page].toUpperCase();document.title=titles[page]+' | Saka';
  document.querySelectorAll('nav a,.gear').forEach((el,i)=>i===page?el.setAttribute('aria-current','page'):el.removeAttribute('aria-current'));
  $('main').innerHTML='<div class="head"><div><h1>'+titles[page]+'</h1><button data-act="demo" class="mode '+(sample?'sample':'')+'">'+today+' · '+label+'</button></div>'+('<div class="sync"><small>Terakhir diperiksa <b>'+time(latest())+' '+esc(D.zone==='Asia/Makassar'?'WITA':D.zone)+'</b></small><button class="dark" id="run" aria-label="Periksa sekarang" title="Periksa sekarang">'+icon('refresh')+'Periksa sekarang</button></div>')+'</div>'+[overview,tasks,meetings,historyPage,settings][page]();
  const wrap=document.createElement('div');wrap.className='sheet';const list=[...$('main').children].filter(e=>!e.matches('.head,.summary,.urgent,.note'));if(list.length){list[0].before(wrap);wrap.append(...list)}
@@ -330,7 +333,7 @@ function render(){
 function detail(k,i){
  if(k===3){
   const r=D.changes[i];
-  return show(r.label,badge(kind(r))+'<p>'+date(r.at)+' · '+esc(r.field)+'</p><p>'+esc(fmtValue(r.old))+' → '+esc(fmtValue(r.new))+'</p>');
+  return show(r.label,badge(kind(r))+'<p>'+date(r.at)+' · '+esc(fieldName(r.field))+'</p><p>'+esc(fmtValue(r.old,r.field))+' → '+esc(fmtValue(r.new,r.field))+'</p>');
  }
  if(k===1){
   const r=activities[i];let link='';
@@ -339,7 +342,7 @@ function detail(k,i){
    if(!sample&&u.origin==='https://elearning.ulm.ac.id'&&/^\/mod\/[a-z0-9_]+\/view\.php$/.test(u.pathname)&&/^\?id=\d+$/.test(u.search))
     link='<a class="dark" rel="noreferrer" target="_blank" href="'+esc(u.href)+'">Buka di Moodle</a>';
   }catch{}
-  return show(title(r),badge(state(r))+[r.course,r.section,r.submission,r.grading,deadline(r)&&date(deadline(r))].filter(Boolean).map(t=>'<p>'+esc(t)+'</p>').join('')+link);
+  return show(title(r),badge(state(r))+[r.course,r.section,localValue(r.submission,"submission"),localValue(r.grading,"grading"),deadline(r)&&date(deadline(r))].filter(Boolean).map(t=>'<p>'+esc(t)+'</p>').join('')+link);
  }
  const r=attendance[i];
  let control='';
@@ -355,11 +358,11 @@ function detail(k,i){
 function csv(k){
  const rows=k===1?[['Aktivitas','Mata kuliah','Tenggat','Status'],...filtered().map(r=>[title(r),r.course,deadline(r),state(r)])]:
  k===2?[['Mata kuliah','Pertemuan','Mulai','Selesai','Status'],...attendance.map(r=>[r.course,r.meeting,r.opens,r.closes,meetState(r)])]:
- k===3?[['Waktu','Nama','Jenis','Kolom','Sebelum','Sesudah'],...D.changes.map(r=>[r.at,r.label,r.kind,r.field,r.old,r.new])]:
+ k===3?[['Waktu','Nama','Jenis','Kolom','Sebelum','Sesudah'],...D.changes.map(r=>[r.at,r.label,kind(r),fieldName(r.field),localValue(r.old,r.field),localValue(r.new,r.field)])]:
  [['Waktu','Ringkasan','Perubahan','Kesalahan'],...D.history.map(r=>[r.time,r.summary.join(' · '),r.changes,r.errors.join(' · ')])];
  const cell=v=>{let s=String(v??'');if(/^\s*[=+@-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
  const url=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
- const a=document.createElement('a');a.href=url;a.download='ULM-'+['','aktivitas','presensi','perubahan','pemeriksaan'][k]+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
+ const a=document.createElement('a');a.href=url;a.download='Saka-'+['','aktivitas','presensi','perubahan','pemeriksaan'][k]+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
 }
 function busyState(){
  if(!$('run'))return;
@@ -390,7 +393,7 @@ async function refresh(force=false,mode=sample){
   if(prev?.busy&&!D.busy&&D.message)toast(D.message);
  }catch(e){
   toast(e.message);
-  if(!D)$('main').innerHTML=blank('Buka ulang tautan privat dari terminal dashboard.');
+  if(!D)$('main').innerHTML=blank('Buka ulang tautan privat dari terminal Saka.');
  }finally{
   if(id===version)timer=setTimeout(()=>refresh(),D?.busy?1500:20000);
  }

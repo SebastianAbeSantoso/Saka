@@ -1,4 +1,3 @@
-"""Start the local dashboard with python dashboard.py."""
 from __future__ import annotations
 
 import json
@@ -14,9 +13,9 @@ from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from ulm_checker import automation as auto, checkin
-from ulm_checker.cli import Config, demo_results, is_done, load_config
-from ulm_checker.tracker import Store
+from saka import automation as auto, checkin
+from saka.cli import Config, demo_results, is_done, load_config
+from saka.tracker import Store
 
 ROOT = Path(__file__).resolve().parent
 ENV = ROOT / ".env"
@@ -41,42 +40,42 @@ def save_settings(data, folder):
         if k in auto.SECRET:
             if v is not None and (not isinstance(v, str) or len(v) > 4096 or any(
                     c in v for c in "\r\n\0\v\f\x1c\x1d\x1e\x85\u2028\u2029")):
-                raise ValueError("Invalid secret value")
+                raise ValueError("Data rahasia tidak valid")
         elif k not in opts or type(opts[k]) is not type(v) or k in CHOICES and v not in CHOICES[k]:
-            raise ValueError("Invalid option: " + k[:40])
+            raise ValueError("Pilihan tidak valid: " + k[:40])
         else:
             opts[k] = v
     if opts["start"] >= opts["stop"]:
-        raise ValueError("End time must be later than start time.")
+        raise ValueError("Jam selesai harus setelah jam mulai.")
     if ("start" in data or "stop" in data) and "windows" not in data:
         opts["windows"] = [[opts["start"] * 60, opts["stop"] * 60]]
         opts["restrict_hours"] = True
     days = opts["days"]
     if (not days or any(type(d) is not int or not 0 <= d <= 6 for d in days)
             or len(set(days)) != len(days)):
-        raise ValueError("Choose at least one day of the week.")
+        raise ValueError("Pilih setidaknya satu hari.")
     windows = opts["windows"]
     if not windows or any(not isinstance(w, list) or len(w) != 2
                           or any(type(t) is not int for t in w)
                           or not 0 <= w[0] < w[1] <= 1440 for w in windows):
-        raise ValueError("Choose a start and a later end for every schedule. Split overnight slots at midnight.")
+        raise ValueError("Jam selesai harus setelah jam mulai. Pisahkan rentang yang melewati tengah malam menjadi dua.")
     windows.sort()
     if any(a[1] > b[0] for a, b in zip(windows, windows[1:])):
-        raise ValueError("Schedules overlap. Adjust the start or end time.")
+        raise ValueError("Rentang waktu bertumpang tindih. Sesuaikan jam mulai atau selesai.")
     if not opts["CHECK_PRESENSI"]:
         opts["auto_hadir"] = False
     if not (opts["CHECK_ELEARNING"] or opts["CHECK_PRESENSI"]):
-        raise ValueError("Select at least one service.")
+        raise ValueError("Pilih setidaknya satu layanan.")
     values = auto.secrets(ENV)
     values.update({k: data[k] or "" for k in auto.SECRET if k in data and k not in os.environ})
     webhook = values["DISCORD_WEBHOOK_URL"]
     if (opts["discord"] or webhook) and not auto.WEBHOOK.fullmatch(webhook):
-        raise ValueError("Enter a discord.com channel webhook or switch off Discord and remove the URL.")
+        raise ValueError("Masukkan URL webhook kanal discord.com atau nonaktifkan Discord dan hapus URL.")
     calendar = values["ELEARNING_ICAL_URL"]
     if calendar and not calendar.startswith("https://elearning.ulm.ac.id/"):
-        raise ValueError("Use your HTTPS e-learning ULM calendar export link.")
+        raise ValueError("Gunakan tautan HTTPS ekspor kalender Moodle ULM.")
     if opts["ELEARNING_SOURCE"] == "calendar" and not calendar:
-        raise ValueError("Calendar mode needs the export link.")
+        raise ValueError("Mode kalender memerlukan tautan ekspor.")
     updates = {k: str(int(opts[k]) if isinstance(opts[k], bool) else opts[k]) for k in FIELDS}
     updates.update({k: '"' + (data[k] or "") + '"' for k in auto.SECRET if k in data})
     lines = ENV.read_text(encoding="utf-8-sig").splitlines() if ENV.exists() else []
@@ -191,11 +190,11 @@ class App:
                     job=self.job, due=self.due.isoformat() if self.due else None, paused=self.paused)
 
     def run(self, job):
-        message = "Action failed. Check your installation and local logs."
+        message = "Tindakan gagal. Periksa pemasangan Saka dan catatan lokal."
         try:
             if job == "test":
-                ok = auto.send_discord(auto.secrets(ENV)["DISCORD_WEBHOOK_URL"], "ULM checker · Test notification")
-                message = "Discord test delivered." if ok else "Discord test failed. Check the saved webhook."
+                ok = auto.send_discord(auto.secrets(ENV)["DISCORD_WEBHOOK_URL"], "Saka · Pesan uji")
+                message = "Pesan uji terkirim ke Discord." if ok else "Pesan uji gagal terkirim. Periksa URL webhook Discord."
             else:
                 flags = {"calendar": ["--only", "elearning"], "login": ["--login"], "forget": ["--forget-login"], "check": [],
                          "presensi": ["--only", "presensi"], "elearning": ["--only", "elearning"]}
@@ -206,10 +205,10 @@ class App:
                 result = subprocess.run([sys.executable, str(ROOT / "check.py"), *flags[job]],
                                         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1800)
                 if result.returncode:
-                    message = "Sign-in failed or cancelled." if job == "login" else "Check incomplete. Review run history."
+                    message = "Proses masuk gagal atau dibatalkan." if job == "login" else "Pemeriksaan belum lengkap. Lihat Riwayat."
                 else:
-                    message = {"login": "Session saved. Run a check to refresh your data.",
-                               "forget": "Session file removed. Credentials and browser profile are unchanged."}.get(job, "Check complete.")
+                    message = {"login": "Sesi tersimpan. Jalankan pemeriksaan untuk memperbarui data.",
+                               "forget": "Berkas sesi dihapus. Data akun dan profil peramban tetap tersimpan."}.get(job, "Pemeriksaan selesai.")
                 if job in ("check", "presensi", "elearning"):
                     history = auto.read(self.folder / "history.json", [])
                     if history and any("SIMARI" in e for e in history[0]["errors"]):
@@ -229,7 +228,7 @@ class App:
 
     def start(self, job):
         if self.busy:
-            raise ValueError("Wait for the current action to finish.")
+            raise ValueError("Tunggu hingga proses selesai.")
         if job in ("forget", "login"):
             (self.folder / "confirmed.json").unlink(missing_ok=True)
         self.busy, self.message = job, ""
@@ -317,9 +316,8 @@ class Handler(BaseHTTPRequestHandler):
                     app.due, app.job = next_job(datetime.now(cfg.tz), settings(cfg, app.folder))
                     if any(k in data["options"] for k in ("SIMARI_USERNAME", "SIMARI_PASSWORD")):
                         app.paused = False
-                    app.message = "Settings saved."
+                    app.message = "Pengaturan disimpan."
                 elif action == "clearSchedule" and not app.busy:
-                    # Only reset the recurring schedule. Keep alerts and account settings intact.
                     prefs = auto.preferences(app.folder)
                     for field in ("schedule", "interval", "presensi_interval", "start", "stop",
                                   "windows", "days", "weekdays"):
@@ -332,7 +330,7 @@ class Handler(BaseHTTPRequestHandler):
                     key = data["options"]["key"]
                     records, _ = app.store.load("presensi")
                     if key not in records or not load_config(ENV).check_presensi:
-                        raise ValueError("Refresh presensi first.")
+                        raise ValueError("Perbarui presensi terlebih dahulu.")
                     checkin.permit(app.folder, key, records[key], datetime.now(load_config(ENV).tz))
                     now = datetime.now(load_config(ENV).tz)
                     opening = datetime.fromisoformat(records[key]["opens"])
@@ -344,15 +342,14 @@ class Handler(BaseHTTPRequestHandler):
                 elif action in ("check", "elearning", "presensi", "login", "forget", "test"):
                     app.start(action)
                 else:
-                    raise ValueError("Action unavailable while busy.")
+                    raise ValueError("Tunggu hingga proses selesai.")
             self.reply({"ok": True})
         except (KeyError, TypeError, ValueError, OSError) as exc:
-            msg = str(exc) if type(exc) is ValueError else "Could not complete that action."
+            msg = str(exc) if type(exc) is ValueError else "Tindakan gagal."
             self.reply({"error": msg}, 400)
 
 
 def instance_lock(folder):
-    """Hold an OS lock for the server lifetime, automatically released on exit."""
     f = open(folder / "dashboard.lock", "a+b")
     try:
         if os.name == "nt":
@@ -364,7 +361,7 @@ def instance_lock(folder):
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         f.close()
-        raise SystemExit("Dashboard already running. Use the link in the original terminal.")
+        raise SystemExit("Saka sudah berjalan. Gunakan tautan di terminal pertama.")
     return f
 
 
@@ -377,8 +374,8 @@ def serve():
     server.lockfile = instance_lock(server.app.folder)
     server.timeout = 1
     url = "http://" + server.host + "/#" + server.key
-    print("ULM checker · Keep this window running for scheduled checks. Ctrl+C to stop.")
-    print("Private dashboard link:", url, flush=True)
+    print("Saka · Biarkan jendela ini terbuka untuk pemeriksaan terjadwal. Tekan Ctrl+C untuk berhenti.")
+    print("Tautan pribadi dasbor:", url, flush=True)
     if "--no-browser" not in sys.argv:
         webbrowser.open(url)
     try:

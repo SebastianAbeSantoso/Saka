@@ -1,4 +1,3 @@
-"""Optional lxml backend for the specific Moodle queries in courses.py."""
 from lxml import html
 
 
@@ -6,7 +5,6 @@ def _class(name):
     return f"contains(concat(' ', normalize-space(@class), ' '), ' {name} ')"
 
 
-# Only fixed queries are accepted. No selectors are derived from remote content.
 _QUERIES = {
     "li.activity": f".//li[{_class('activity')}]",
     "a.aalink": f".//a[{_class('aalink')}]",

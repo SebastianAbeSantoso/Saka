@@ -1,11 +1,3 @@
-"""Saved snapshots, change detection and the run log.
-
-state/elearning.json   every activity from the last run (one record per activity)
-state/presensi.json    every presensi meeting from the last run
-state/notified.json    which reminders were already shown
-logs/run-YYYYmmdd-HHMMSS.log   everything one run read, then what changed
-logs/changes.jsonl     every change ever found, one JSON line each
-"""
 from __future__ import annotations
 
 import json
@@ -16,10 +8,10 @@ from pathlib import Path
 
 @dataclass
 class Change:
-    kind: str            # new / changed / removed
-    area: str            # elearning / presensi
+    kind: str
+    area: str
     key: str
-    label: str           # human name, e.g. "Visualisasi Data: Tugas 1"
+    label: str
     field: str = ""
     old: object = None
     new: object = None
@@ -27,23 +19,28 @@ class Change:
 
     def line(self) -> str:
         if self.kind == "new":
-            return f"NEW      {self.label}"
+            return f"BARU     {self.label}"
         if self.kind == "removed":
-            return f"REMOVED  {self.label}"
-        return f"CHANGED  {self.label}: {self.field} {fmt_val(self.old)} -> {fmt_val(self.new)}"
+            return f"DIHAPUS  {self.label}"
+        return f"BERUBAH  {self.label}: {self.field} {fmt_val(self.old)} -> {fmt_val(self.new)}"
+
+
+BULAN = "Jan Feb Mar Apr Mei Jun Jul Agu Sep Okt Nov Des".split()
+
+
+DAYS_ID = ("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
 
 
 def fmt_val(v) -> str:
     if v in (None, ""):
-        return "(none)"
+        return "(kosong)"
     if isinstance(v, bool):
-        return "yes" if v else "no"
+        return "ya" if v else "tidak"
     s = str(v)
-    # ISO datetime -> shorter
     try:
         dt = datetime.fromisoformat(s)
-        day = ("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")[dt.weekday()]
-        return f"{day} {dt:%d %b %Y %H:%M}"
+        day = DAYS_ID[dt.weekday()]
+        return f"{day} {dt:%d} {BULAN[dt.month - 1]} {dt:%Y %H:%M}"
     except ValueError:
         return s
 
@@ -71,7 +68,6 @@ class Store:
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.log_dir.mkdir(parents=True, exist_ok=True)
 
-    # snapshots
     def load(self, name: str) -> tuple[dict, str | None]:
         p = self.state_dir / f"{name}.json"
         try:
@@ -80,7 +76,6 @@ class Store:
         except FileNotFoundError:
             return {}, None
         except Exception:
-            # A broken file is kept aside, and this run starts fresh.
             p.replace(p.with_suffix(".broken.json"))
             return {}, None
 
@@ -91,7 +86,6 @@ class Store:
                                   ensure_ascii=False), encoding="utf-8")
         tmp.replace(p)
 
-    # logs
     def new_run_log(self, now: datetime) -> "RunLog":
         self._rotate()
         return RunLog(self.log_dir / f"run-{now:%Y%m%d-%H%M%S}.log", now.tzinfo)
@@ -115,7 +109,6 @@ class Store:
 
 
 class RunLog:
-    """Everything a run reads goes in here, line by line, with the time."""
 
     def __init__(self, path: Path | None, tz=None):
         self.path = path

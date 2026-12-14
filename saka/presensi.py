@@ -1,12 +1,3 @@
-"""Presensi (class attendance) from Portal Akademik Mahasiswa.
-
-Portal Akademik's "Presensi Kuliah" page loads two JSON lists:
-  GET /Presensi/krsGrid                 your classes this semester (id_kelas)
-  GET /Presensi/presensiGrid/{id_kelas} the meetings of one class, with the
-                                        self-attendance window and your status
-This module only reads those. Filling in presensi is a separate POST on the
-portal, and this tool never sends it (SafeSession blocks it too).
-"""
 from __future__ import annotations
 
 from datetime import datetime, tzinfo
@@ -28,7 +19,6 @@ def _dt(value: str | None, tz: tzinfo) -> datetime | None:
 
 
 def nice_name(name: str) -> str:
-    """MANAJEMEN PROYEK TI -> Manajemen Proyek TI, LAYANAN DAN SISTEM -> Layanan dan Sistem"""
     words = []
     for i, w in enumerate((name or "").split()):
         if len(w) <= 2 and w.isalpha():
@@ -42,10 +32,10 @@ def nice_name(name: str) -> str:
 
 def _check(payload: dict, what: str) -> list:
     if not isinstance(payload, dict) or "data" not in payload:
-        raise RuntimeError(f"Portal Akademik sent something unexpected for {what}.")
+        raise RuntimeError(f"Portal Akademik mengirim data yang tidak sesuai untuk {what}.")
     code = payload.get("code")
     if code not in (None, 200, "200"):
-        raise RuntimeError(f"Portal Akademik said {code} for {what}: {payload.get('message', '')}")
+        raise RuntimeError(f"Portal Akademik mengembalikan kode {code} untuk {what}: {payload.get('message', '')}")
     return payload.get("data") or []
 
 
@@ -53,7 +43,7 @@ def parse_classes(payload: dict) -> list[dict]:
     return [
         {"id_kelas": str(c.get("id_kelas")), "course": nice_name(c.get("mk") or ""),
          "code": c.get("kode_mk", ""), "schedule": ", ".join(c.get("jadwal") or [])}
-        for c in _check(payload, "your class list")
+        for c in _check(payload, "daftar kelas")
         if c.get("id_kelas")
     ]
 
@@ -81,8 +71,8 @@ def _json(resp, what: str):
     try:
         return resp.json()
     except ValueError:
-        raise RuntimeError(f"Portal Akademik sent a web page instead of {what}. The sign-in may not have "
-                           "carried over; try again, or run with --save-login-page login-page.html.")
+        raise RuntimeError(f"Portal Akademik mengirim halaman web saat Saka meminta {what}. "
+                           "Sesi mungkin belum aktif. Coba lagi atau gunakan --save-login-page login-page.html.")
 
 
 def fetch_presensi(sess: SafeSession, base: str, username: str, password: str, tz: tzinfo,
@@ -91,21 +81,21 @@ def fetch_presensi(sess: SafeSession, base: str, username: str, password: str, t
     from datetime import datetime as _dt
 
     sso_login(sess, f"{base}/saml/initLogin", username, password, save_login_page)
-    log("signed in to Portal Akademik")
+    log("Berhasil masuk ke Portal Akademik")
     hdrs = {"X-Requested-With": "XMLHttpRequest", "Accept": "application/json"}
     resp = sess.get(f"{base}/Presensi/krsGrid", headers=hdrs)
     resp.raise_for_status()
-    classes = parse_classes(_json(resp, "your class list"))
-    log(f"presensi: {len(classes)} classes this semester")
+    classes = parse_classes(_json(resp, "daftar kelas"))
+    log(f"presensi: {len(classes)} kelas semester ini")
     items: list[PresensiItem] = []
     now = _dt.now(tz)
     for c in classes:
         _time.sleep(delay)
-        log(f"[{c['course']}] reading presensi list (class {c['id_kelas']}, {c['schedule']})")
+        log(f"[{c['course']}] membaca daftar presensi (kelas {c['id_kelas']}, {c['schedule']})")
         r = sess.get(f"{base}/Presensi/presensiGrid/{c['id_kelas']}", headers=hdrs)
         r.raise_for_status()
         meetings = parse_meetings(_json(r, c["course"]), c["course"], tz, c["id_kelas"])
-        log(f"[{c['course']}] {len(meetings)} meetings")
+        log(f"[{c['course']}] {len(meetings)} pertemuan")
         for m in meetings:
             log(f"[{c['course']}]   {m.meeting:<13} status={m.status or '-'} window="
                 f"{m.opens.isoformat() if m.opens else '-'} .. {m.closes.isoformat() if m.closes else '-'}"

@@ -1,4 +1,3 @@
-"""No requests to ULM. The browser test uses a synthetic attendance table."""
 import os
 import sys
 import tempfile
@@ -9,7 +8,7 @@ from unittest.mock import patch, Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import dashboard as d
-from ulm_checker import automation as auto, checkin, cli
+from saka import automation as auto, checkin, cli
 
 
 class CustomSchedules(unittest.TestCase):
@@ -82,7 +81,7 @@ class CheckIn(unittest.TestCase):
         self.attempt()
         self.attempt()
         click.assert_called_once()
-        self.assertIn("unverified", self.errors[0])
+        self.assertIn("belum terverifikasi", self.errors[0])
         self.assertEqual(self.r["status"], "Tanpa Keterangan")
         with self.assertRaises(ValueError):
             checkin.permit(self.folder, self.key, self.r, self.now)
