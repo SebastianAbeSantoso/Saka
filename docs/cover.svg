@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 248" role="img" aria-labelledby="title">
+  <title id="title">ULM Checker</title>
+  <defs>
+    <pattern id="dots" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(15)">
+      <circle cx="5" cy="5" r="2" fill="#edab12"/>
+    </pattern>
+    <clipPath id="edge"><rect width="1200" height="248" rx="32"/></clipPath>
+  </defs>
+  <g clip-path="url(#edge)">
+    <rect width="1200" height="248" fill="#fff8da"/>
+    <path fill="#ffdc22" d="M600 248Q770 220 810 0H1200V248Z"/>
+    <circle cx="1050" cy="62" r="277" fill="url(#dots)" opacity=".7"/>
+    <g fill="none" stroke-linecap="round">
+      <path d="M-36 240Q90 160 270 225T625 211" stroke="#ffdc22" stroke-width="20"/>
+      <path d="M640 -26C743 14 691 222 827 185S934 -20 1032 109S1173 231 1232 74" stroke="#142653" stroke-width="24"/>
+      <path d="M640 -31C743 9 691 217 827 180S934 -25 1032 104S1173 226 1232 69" stroke="#54689e" stroke-width="4"/>
+    </g>
+    <g transform="translate(51 70) scale(2.4)" fill="#142653">
+      <path d="M1 11 24 0 46 11 24 23Z M4 18l20 10 18-10v6l-18 10L4 24Z M5 27l19 10 17-10v4L24 40 5 31Z"/>
+      <path fill="#ffdc22" d="m9 11 15-7 14 7-14 7Z"/>
+      <path d="m18 10 5 4 9-9" stroke="#142653" stroke-width="2.5" fill="none"/>
+    </g>
+    <text x="187" y="148" font-family="Arial,Helvetica,sans-serif" font-size="73" font-weight="900" textLength="455" lengthAdjust="spacingAndGlyphs" letter-spacing="-3" fill="#142653">ULM Checker</text>
+    <g stroke="#142653" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="793" cy="182" r="50" fill="#61e6fc"/>
+      <circle cx="943" cy="75" r="62" fill="#fff"/>
+      <circle cx="1090" cy="169" r="51" fill="#ff9fc2"/>
+      <g fill="none">
+        <g transform="rotate(-10 793 182)">
+          <rect x="770" y="163" width="46" height="42" rx="7"/>
+          <path d="M770 177h46m-34-20v12m22-12v12m-21 21h6m10 0h4"/>
+        </g>
+        <path d="m913 76 20 20 39-44" stroke-width="13"/>
+        <path d="M1068 183q6-6 6-18a16 16 0 0 1 32 0q0 12 6 18zM1086 192q4 5 8 0m-4-49v5" transform="rotate(12 1090 169)"/>
+      </g>
+    </g>
+    <path fill="#fff" d="M1143 19q1 28 27 30-26 2-27 30-2-28-27-30 25-2 27-30M873 178q2 18 20 20-18 2-20 20-2-18-20-20 18-2 20-20"/>
+  </g>
+</svg>

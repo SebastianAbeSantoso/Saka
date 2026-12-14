@@ -67,7 +67,7 @@ class FakeSession:
 class TestEnv(unittest.TestCase):
     def test_dotenv(self):
         with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False, encoding="utf-8") as f:
-            f.write('# comment\nSIMARI_USERNAME=sample_user\nSIMARI_PASSWORD="p@ss #1"\n'
+            f.write('# comment\nSIMARI_USERNAME=2410817210002\nSIMARI_PASSWORD="p@ss #1"\n'
                     "export LOOKAHEAD_DAYS=7  # a week\nNOTIFY=yes\nELEARNING_ICAL_URL=\n")
         try:
             vals = load_dotenv(f.name)
@@ -81,7 +81,6 @@ class TestEnv(unittest.TestCase):
         finally:
             os.unlink(f.name)
 
-    @unittest.skipUnless((ROOT / ".env.example").exists(), "Optional local template")
     def test_env_example_has_no_values_for_secrets(self):
         vals = load_dotenv(ROOT / ".env.example")
         self.assertEqual(vals.get("SIMARI_USERNAME"), "")

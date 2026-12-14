@@ -34,3 +34,6 @@ dist/
 
 # Local publishing helper
 /publish_non_ui.py
+
+# Private dashboard placeholder illustrations
+/ui/local-art/

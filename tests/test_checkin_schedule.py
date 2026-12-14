@@ -8,7 +8,32 @@ from pathlib import Path
 from unittest.mock import patch, Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import dashboard as d
 from ulm_checker import automation as auto, checkin, cli
+
+
+class CustomSchedules(unittest.TestCase):
+    def test_multiple_and_week_rollover(self):
+        now = datetime(2026, 12, 15, 10, 10)
+        p = dict(auto.DEFAULTS, schedule=True, windows=[[480, 610], [785, 900]],
+                 weekdays=True, days=[now.weekday()], interval=30)
+        self.assertEqual(d.next_run(now, p), now.replace(hour=13, minute=5))
+        self.assertEqual(d.next_run(now.replace(hour=15), p),
+                         now.replace(hour=8, minute=0) + timedelta(days=7))
+        p["restrict_hours"] = False
+        self.assertEqual(d.next_run(now, p), now.replace(minute=30))
+        p["weekdays"] = False
+        self.assertEqual(d.next_run(now.replace(hour=23, minute=59), p), datetime(2026,12,16))
+
+    def test_invalid_ranges_and_legacy(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(d, "ENV", Path(tmp) / ".env"):
+            folder = Path(tmp)
+            auto.write(folder / "automation.json", dict(start=9, stop=20, weekdays=True))
+            self.assertEqual(auto.preferences(folder)["windows"], [[540, 1200]])
+            for obj in [dict(days=[]), dict(days=[7]), dict(windows=[[0,50],[49,60]]),
+                        dict(windows=[[7,7]]), dict(windows=[[-1,50]]), dict(windows=[[120,50]])]:
+                with self.assertRaises(ValueError):
+                    d.save_settings(obj, folder)
 
 
 class CheckIn(unittest.TestCase):

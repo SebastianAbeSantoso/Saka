@@ -18,10 +18,20 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, tzinfo
 from urllib.parse import parse_qs, urlparse
 
-from bs4 import BeautifulSoup
-
 from .elearning import extract_sesskey, saml_start_url
 from .sso import SafeSession, sso_login
+
+
+def _parse_html(html):
+    try:
+        from bs4 import BeautifulSoup
+    except ModuleNotFoundError as exc:
+        if exc.name != "bs4":
+            raise
+        from .moodle_html import parse
+        return parse(html)
+    return BeautifulSoup(html, "html.parser")
+
 
 # Activity types whose own page can show dates worth tracking.
 DATED_MODS = {"assign", "quiz", "forum", "lesson", "workshop", "choice", "feedback", "data",
@@ -129,7 +139,7 @@ def parse_course_list_ajax(payload) -> list[Course]:
 
 def parse_course_list_select(html: str) -> list[Course]:
     """Fallback: the course picker on the calendar page."""
-    soup = BeautifulSoup(html, "html.parser")
+    soup = _parse_html(html)
     sel = soup.find("select", attrs={"name": "course"})
     out = []
     for opt in sel.find_all("option") if sel else []:
@@ -160,7 +170,7 @@ def list_courses(sess: SafeSession, base: str, sesskey: str | None, classificati
 # ---------------------------------------------------------------- course page
 
 def _clean_name(el) -> str:
-    el = BeautifulSoup(str(el), "html.parser")
+    el = _parse_html(str(el))
     for hidden in el.select(".accesshide, .sr-only, .visually-hidden"):
         hidden.decompose()
     return el.get_text(" ", strip=True)
@@ -183,7 +193,7 @@ def _completion(li) -> str:
 
 def parse_course_page(html: str, course: Course, base: str) -> tuple[list[Activity], list[str]]:
     """Returns (activities on this page, links to other section pages)."""
-    soup = BeautifulSoup(html, "html.parser")
+    soup = _parse_html(html)
     acts = []
     for li in soup.select("li.activity"):
         m = re.match(r"module-(\d+)", li.get("id", ""))
@@ -223,7 +233,7 @@ def parse_course_page(html: str, course: Course, base: str) -> tuple[list[Activi
 # ---------------------------------------------------------------- activity page
 
 def parse_activity_page(html: str, act: Activity, tz: tzinfo) -> Activity:
-    soup = BeautifulSoup(html, "html.parser")
+    soup = _parse_html(html)
     region = soup.select_one('[data-region="activity-dates"], .activity-dates')
     lines: list[str] = []
     if region is not None:
