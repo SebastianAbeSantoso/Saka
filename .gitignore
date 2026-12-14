@@ -1,0 +1,36 @@
+# Local credentials and private runtime data
+.env
+.env.*
+*.env
+*.pem
+*.key
+credentials*.json
+secrets*.json
+session.json
+cookies.txt
+login-page.html
+state/
+logs/
+reports/
+*.log
+*.csv
+
+# Environments, caches and build output
+.venv/
+venv/
+env/
+node_modules/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+*.zip
+
+# Local publishing helper
+/publish_non_ui.py

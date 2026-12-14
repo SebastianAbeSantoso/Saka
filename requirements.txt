@@ -1,0 +1,7 @@
+requests>=2.28
+beautifulsoup4>=4.11
+tzdata; platform_system == "Windows"
+# For the sign-in window (python check.py --login):
+playwright>=1.40
+# Optional, for nicer desktop notifications on any OS:
+# plyer>=2.1
