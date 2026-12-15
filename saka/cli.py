@@ -144,6 +144,19 @@ def collect(cfg: Config, sess: SafeSession, log, now: datetime, only: str | None
     results: dict[str, tuple[dict, str]] = {}
     errors: list[str] = []
 
+    if cfg.check_presensi and only in (None, "presensi"):
+        try:
+            if not (cfg.has_login or saved_signin):
+                raise LoginFailed("presensi memerlukan sesi aktif. Jalankan `python check.py --login`")
+            items = presensi.fetch_presensi(sess, cfg.portal_base, cfg.username, cfg.password, cfg.tz,
+                                            save_login_page, log, cfg.delay)
+            recs = {p.key: p.as_record(now) for p in items}
+            classes = len({r["class_id"] for r in recs.values()})
+            results["presensi"] = (recs, f"{classes} kelas, {len(recs)} pertemuan", set())
+        except Exception as e:
+            errors.append(f"Presensi: {_msg(e)}")
+            log(f"presensi failed: {_msg(e)}")
+
     if cfg.check_elearning and only in (None, "elearning"):
         source = cfg.elearning_source
         if source == "auto":
@@ -180,18 +193,6 @@ def collect(cfg: Config, sess: SafeSession, log, now: datetime, only: str | None
         if source == "none":
             errors.append("Moodle: jalankan `python check.py --login` untuk masuk atau atur ELEARNING_ICAL_URL di .env")
 
-    if cfg.check_presensi and only in (None, "presensi"):
-        try:
-            if not (cfg.has_login or saved_signin):
-                raise LoginFailed("presensi memerlukan sesi aktif. Jalankan `python check.py --login`")
-            items = presensi.fetch_presensi(sess, cfg.portal_base, cfg.username, cfg.password, cfg.tz,
-                                            save_login_page, log, cfg.delay)
-            recs = {p.key: p.as_record(now) for p in items}
-            classes = len({r["class_id"] for r in recs.values()})
-            results["presensi"] = (recs, f"{classes} kelas, {len(recs)} pertemuan", set())
-        except Exception as e:
-            errors.append(f"Presensi: {_msg(e)}")
-            log(f"presensi failed: {_msg(e)}")
     return results, errors
 
 
@@ -457,7 +458,8 @@ def run_login(cfg: Config, store: Store, session_path: Path) -> int:
     portal = f"{cfg.portal_base}/saml/initLogin" if cfg.check_presensi else None
     try:
         browser_login(start, urlparse(cfg.elearning_base).netloc, portal, urlparse(cfg.portal_base).netloc,
-                      session_path, store.state_dir / "browser-profile")
+                session_path, store.state_dir / "browser-profile",
+                username=cfg.username, password=cfg.password)
     except Exception as e:
         print(f"! {e}")
         return 1

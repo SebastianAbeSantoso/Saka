@@ -87,12 +87,6 @@ def _sign_in_page(page, start_url, username, password):
     page.set_default_timeout(12000)
     page.goto(start_url, wait_until="domcontentloaded", timeout=30000)
 
-    page.wait_for_url(
-        lambda url: signed_in_at(url, host),
-        wait_until="domcontentloaded",
-        timeout=30000,
-    )
-
     if signed_in_at(page.url, host):
         return
 
@@ -111,6 +105,21 @@ def _sign_in_page(page, start_url, username, password):
         timeout=30000,
     )
 
+def _prefill(page, username, password, log):
+    if not (username and password):
+        return
+    u = urlparse(page.url)
+    if u.scheme != "https" or u.netloc.lower() != urlparse(SIMARI).netloc:
+        return
+    user = page.locator('input[name="username"]')
+    try:
+        user.wait_for(state="visible", timeout=15000)
+    except Exception:
+        return
+    user.fill(username)
+    page.locator('input[type="password"][name="password"]').fill(password)
+    page.locator('button[type="submit"]').click()
+    log("Username dan password sudah terisi. Mengirim formulir login.")
 
 def browser_login(
     start_url: str,
@@ -121,6 +130,8 @@ def browser_login(
     profile_dir: Path,
     timeout: float = 300,
     log=print,
+    username: str = "",
+    password: str = "",
 ) -> int:
     try:
         from playwright.sync_api import sync_playwright
@@ -133,7 +144,8 @@ def browser_login(
         ctx = _launch(pw, profile_dir, log)
         try:
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
-            page.goto(start_url)
+            page.goto(portal_url or start_url)
+            _prefill(page, username, password, log)
 
             log("Masuk ke SIMARI di jendela peramban yang baru terbuka.")
             log(
@@ -141,14 +153,13 @@ def browser_login(
                 f"(batas waktu {int(timeout // 60)} menit)."
             )
 
-            _wait_for(page, elearning_host, timeout, "e-learning", log)
-            log("Berhasil masuk ke Moodle")
-
             if portal_url:
-                page = ctx.new_page()
-                page.goto(portal_url)
                 _wait_for(page, portal_host, 90, "Portal Akademik", log)
                 log("Berhasil masuk ke Portal Akademik")
+                page.goto(start_url)
+
+            _wait_for(page, elearning_host, timeout, "e-learning", log)
+            log("Berhasil masuk ke Moodle")
 
             ua = page.evaluate("navigator.userAgent")
             n = save_browser_cookies(session_path, ctx.cookies(), ua)

@@ -1,11 +1,14 @@
 import io
 import json
 import os
+import sys
 import tempfile
+import types
 import unittest
 from contextlib import redirect_stdout
+from datetime import datetime
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, Mock, patch
 
 from saka import browser_login, cli, saved_session
 from saka.config import Config
@@ -71,6 +74,116 @@ class AutomaticLogin(unittest.TestCase):
         with patch.object(browser_login, "automatic_login") as login:
             self.assertEqual(self.run_check("--only", "elearning")["errors"], [])
             login.assert_not_called()
+
+    def test_presensi_is_checked_before_elearning(self):
+        events = []
+        cfg = Config(delay=0)
+        with patch.object(
+            cli.presensi,
+            "fetch_presensi",
+            side_effect=lambda *args, **kwargs: events.append("presensi") or [],
+        ), patch.object(
+            cli.moodle,
+            "scan_all",
+            side_effect=lambda *args, **kwargs: events.append("elearning") or [],
+        ):
+            results, errors = cli.collect(
+                cfg, SafeSession(), lambda _: None, datetime.now(cfg.tz), saved_signin=True
+            )
+
+        self.assertEqual(events, ["presensi", "elearning"])
+        self.assertEqual(list(results), ["presensi", "elearning-courses"])
+        self.assertEqual(errors, [])
+
+
+class LoginSubmission(unittest.TestCase):
+    def test_prefill_submits_after_filling_credentials(self):
+        events = []
+        username = Mock()
+        username.fill.side_effect = lambda value: events.append(("username", value))
+        password = Mock()
+        password.fill.side_effect = lambda value: events.append(("password", value))
+        submit = Mock()
+        submit.click.side_effect = lambda: events.append(("submit",))
+        page = Mock(url=LOGIN)
+        page.locator.side_effect = [username, password, submit]
+
+        browser_login._prefill(page, "student", "example", Mock())
+
+        self.assertEqual(events, [
+            ("username", "student"),
+            ("password", "example"),
+            ("submit",),
+        ])
+
+    def test_automatic_login_submits_before_waiting_for_redirect(self):
+        events = []
+        username = Mock()
+        username.fill.side_effect = lambda value: events.append("username")
+        password = Mock()
+        password.fill.side_effect = lambda value: events.append("password")
+        submit = Mock()
+        submit.click.side_effect = lambda: events.append("submit")
+        page = Mock(url=LOGIN)
+        page.locator.side_effect = [username, password, submit]
+        page.wait_for_url.side_effect = lambda *args, **kwargs: self.assertEqual(
+            events, ["username", "password", "submit"]
+        )
+
+        browser_login._sign_in_page(
+            page, MOODLE + "/auth/saml2/login.php", "student", "example"
+        )
+
+        submit.click.assert_called_once_with()
+
+    def test_browser_login_checks_portal_before_elearning(self):
+        start_url = MOODLE + "/auth/saml2/login.php"
+        portal_url = PORTAL + "/saml/initLogin"
+        page = Mock(url=LOGIN)
+        ctx = Mock()
+        ctx.pages = [page]
+        page.context = ctx
+        username = Mock()
+        password = Mock()
+        submit = Mock()
+        page.locator.side_effect = [username, password, submit]
+        submit.click.side_effect = lambda: setattr(page, "url", PORTAL + "/Presensi/")
+        page.goto.side_effect = lambda url: setattr(
+            page, "url", LOGIN if url == portal_url else MOODLE + "/my/"
+        )
+        page.evaluate.return_value = "test-agent"
+
+        playwright_module = types.ModuleType("playwright")
+        playwright_api = types.ModuleType("playwright.sync_api")
+        playwright_context = MagicMock()
+        playwright_context.__enter__.return_value = Mock()
+        playwright_api.sync_playwright = Mock(return_value=playwright_context)
+        playwright_module.sync_api = playwright_api
+
+        with patch.dict(sys.modules, {
+            "playwright": playwright_module,
+            "playwright.sync_api": playwright_api,
+        }), patch.object(browser_login, "_launch", return_value=ctx), patch.object(
+            browser_login, "save_browser_cookies", return_value=2
+        ) as save:
+            result = browser_login.browser_login(
+                start_url,
+                "elearning.ulm.ac.id",
+                portal_url,
+                "portalakademik-mhs.ulm.ac.id",
+                Path("session.json"),
+                Path("profile"),
+                log=Mock(),
+                username="student",
+                password="example",
+            )
+
+        self.assertEqual(result, 2)
+        self.assertEqual(
+            [call.args[0] for call in page.goto.call_args_list],
+            [portal_url, start_url],
+        )
+        save.assert_called_once()
 
 
 @unittest.skipUnless(os.getenv("TEST_CHROMIUM"), "optional system Chromium smoke test")
